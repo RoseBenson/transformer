@@ -122,3 +122,5 @@
 
 .chapter .prose { margin: 0; padding: 0; }
 main:focus { outline: none; }
+
+.contents .n, .numeral { font-variant-numeric: lining-nums; }

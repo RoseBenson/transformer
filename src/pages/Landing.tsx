@@ -31,29 +31,30 @@ function Cover() {
 
 const CONTENTS = [
   { n: "01", title: "The Studio", note: "Cut, grade and caption video", href: "#/studio" },
-  { n: "02", title: "The Documents", note: "Convert, edit and prepare files", href: "#/documents" },
-  { n: "03", title: "The Story", note: "What Transformer is and does", href: "#/story" },
+  { n: "02", title: "The Photos", note: "Grade, crop and retouch images", href: "#/photos" },
+  { n: "03", title: "The Documents", note: "Convert, edit and prepare files", href: "#/documents" },
+  { n: "04", title: "The Story", note: "What Transformer is and does", href: "#/story" },
 ];
 
 const FEATURES = [
   {
     n: "I", title: "Edit",
-    body: "A multi-clip timeline with trims, cuts, text and music. Cinematic looks, colour grading and airbrush finishing, framed for any format from widescreen to vertical.",
+    body: "A timeline for video and still images, with trims, cuts, text, music and camera motion. Sixteen looks and a full colour grade, framed for any format from widescreen to vertical.",
   },
   {
-    n: "II", title: "Convert",
-    body: "Turn a PDF into editable InDesign pages, a Word document, plain text or images. Merge, split, rotate and stamp PDFs. Convert images between formats.",
+    n: "II", title: "Retouch",
+    body: "Take objects out of a photo, clone over flaws, smooth skin, erase a background and crop. Every step can be undone, and the finished image can go straight onto your timeline.",
   },
   {
-    n: "III", title: "Keep",
-    body: "Everything happens in your browser. Your footage and documents stay on your device, with nothing uploaded and nothing stored.",
+    n: "III", title: "Convert",
+    body: "Turn a PDF into editable InDesign pages, a Word document, plain text or images. Merge, split, rotate and stamp PDFs. Convert images between formats. Everything stays on your device.",
   },
 ];
 
 export default function Landing() {
   return (
     <>
-      <div className="strip"><span>Video &amp; Documents</span><span>Vol. 1 &middot; 2026</span><span>Private by design</span></div>
+      <div className="strip"><span>Video, Photos &amp; Documents</span><span>Vol. 1 &middot; 2026</span><span>Private by design</span></div>
 
       <h1 className="masthead">Transformer</h1>
       <div className="rule-double" />
@@ -63,12 +64,12 @@ export default function Landing() {
           <p className="kicker">The creative toolkit</p>
           <h2 className="display">Turn anything into something worth sharing.</h2>
           <p className="lede">
-            Transformer is one quiet workspace for the things you make and the files you need to move: edit and grade video,
-            then convert, edit and prepare documents, without leaving the page.
+            Transformer is one quiet workspace for the things you make and the files you need to move: edit and grade video, retouch
+            photographs, then convert, edit and prepare documents, without leaving the page.
           </p>
           <div className="cta-row">
             <a className="cta" href="#/studio">Enter the studio</a>
-            <a className="cta ghost" href="#/documents">Open documents</a>
+            <a className="cta ghost" href="#/photos">Open photos</a>
           </div>
         </div>
         <div className="hero-art"><Cover /></div>

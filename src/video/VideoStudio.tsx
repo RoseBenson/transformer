@@ -1,9 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { subscribeStudio } from "../bridge";
 import { Icon, Seg, fmtTime } from "../ui";
 import { Engine } from "./engine";
 import Inspector from "./Inspector";
 import Timeline from "./Timeline";
 import { Aspect, Clip, MusicTrack, Project, Selection, TextItem, layout, totalDuration, uid } from "./types";
+
+function orientationOf(clip: Clip): Promise<"portrait" | "landscape"> {
+  return new Promise((res) => {
+    if (clip.kind === "image") {
+      const im = new Image();
+      im.onload = () => res(im.naturalHeight > im.naturalWidth ? "portrait" : "landscape");
+      im.onerror = () => res("landscape");
+      im.src = clip.url;
+    } else {
+      const v = document.createElement("video");
+      v.onloadedmetadata = () => res(v.videoHeight > v.videoWidth ? "portrait" : "landscape");
+      v.onerror = () => res("landscape");
+      v.src = clip.url;
+    }
+  });
+}
 
 export default function VideoStudio() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -20,11 +37,68 @@ export default function VideoStudio() {
   const [exportPct, setExportPct] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [drag, setDrag] = useState(false);
+  const [, setHistVersion] = useState(0);
 
   const total = totalDuration(clips);
   const project: Project = { clips, texts, music, aspect };
 
-  // engine lifetime
+  // ---------- undo / redo ----------
+  const hist = useRef<{ past: Project[]; future: Project[]; committed: Project; timer: number; pending: boolean; skip: boolean } | null>(null);
+  if (!hist.current) hist.current = { past: [], future: [], committed: project, timer: 0, pending: false, skip: false };
+
+  useEffect(() => {
+    const h = hist.current!;
+    if (h.skip) { h.skip = false; h.committed = project; h.pending = false; clearTimeout(h.timer); return; }
+    const c = h.committed;
+    if (c.clips === clips && c.texts === texts && c.music === music && c.aspect === aspect) return;
+    h.pending = true;
+    clearTimeout(h.timer);
+    h.timer = window.setTimeout(() => {
+      h.past.push(h.committed);
+      if (h.past.length > 100) h.past.shift();
+      h.committed = project;
+      h.future = [];
+      h.pending = false;
+      setHistVersion((v) => v + 1);
+    }, 450);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clips, texts, music, aspect]);
+
+  const flush = () => {
+    const h = hist.current!;
+    if (!h.pending) return;
+    clearTimeout(h.timer);
+    h.past.push(h.committed);
+    h.committed = project;
+    h.future = [];
+    h.pending = false;
+  };
+
+  const restore = (p: Project) => {
+    hist.current!.skip = true;
+    setClips(p.clips); setTexts(p.texts); setMusic(p.music); setAspect(p.aspect);
+    setSel((s) => (s && ![...p.clips, ...p.texts, ...p.music].some((x) => x.id === s.id) ? null : s));
+    setHistVersion((v) => v + 1);
+  };
+  const undo = () => {
+    flush();
+    const h = hist.current!;
+    const prev = h.past.pop();
+    if (!prev) return;
+    h.future.push(h.committed);
+    h.committed = prev;
+    restore(prev);
+  };
+  const redo = () => {
+    const h = hist.current!;
+    const next = h.future.pop();
+    if (!next) return;
+    h.past.push(h.committed);
+    h.committed = next;
+    restore(next);
+  };
+
+  // ---------- engine ----------
   useEffect(() => {
     const eng = new Engine(canvasRef.current!);
     eng.onTime = setTime;
@@ -33,7 +107,6 @@ export default function VideoStudio() {
     return () => { eng.dispose(); engRef.current = null; };
   }, []);
 
-  // keep engine in sync with state, redraw when idle
   useEffect(() => {
     const eng = engRef.current;
     if (!eng) return;
@@ -44,25 +117,26 @@ export default function VideoStudio() {
 
   const eng = () => engRef.current!;
 
-  const addVideos = async (files: FileList | File[] | null) => {
+  const addMedia = async (files: FileList | File[] | null) => {
     if (!files) return;
     setError("");
     try {
       const made: Clip[] = [];
       for (const f of Array.from(files)) {
-        if (!f.type.startsWith("video/")) continue;
-        made.push(await eng().loadVideo(f));
+        if (f.type.startsWith("video/")) made.push(await eng().loadVideo(f));
+        else if (f.type.startsWith("image/")) made.push(await eng().loadImage(f));
       }
-      if (!made.length) return;
-      if (!clips.length) {
-        const probe = document.createElement("video");
-        probe.src = made[0].url;
-        probe.onloadedmetadata = () => setAspect(probe.videoHeight > probe.videoWidth ? "9:16" : "16:9");
-      }
+      if (!made.length) { setError("Choose a video or an image file."); return; }
+      if (!clips.length) setAspect((await orientationOf(made[0])) === "portrait" ? "9:16" : "16:9");
       setClips((c) => [...c, ...made]);
       setSel({ kind: "clip", id: made[0].id });
     } catch (e) { setError((e as Error).message); }
   };
+  const addMediaRef = useRef(addMedia);
+  addMediaRef.current = addMedia;
+
+  // files sent from the Photo room
+  useEffect(() => subscribeStudio((files) => { void addMediaRef.current(files); }), []);
 
   const addMusic = async (files: FileList | null) => {
     const f = files?.[0];
@@ -99,6 +173,16 @@ export default function VideoStudio() {
     setSel({ kind: "clip", id: b.id });
   };
 
+  const duplicate = () => {
+    if (sel?.kind !== "clip") return;
+    setClips((all) => {
+      const i = all.findIndex((c) => c.id === sel.id);
+      if (i < 0) return all;
+      const copy = { ...all[i], id: uid() };
+      return [...all.slice(0, i + 1), copy, ...all.slice(i + 1)];
+    });
+  };
+
   const remove = () => {
     if (!sel) return;
     if (sel.kind === "clip") setClips((c) => c.filter((x) => x.id !== sel.id));
@@ -117,13 +201,17 @@ export default function VideoStudio() {
 
   const togglePlay = () => (playing ? eng().pause() : void eng().play());
 
-  // keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target instanceof Element ? e.target : document.body;
       if (el.closest("input, textarea, select") || el.closest("[hidden]")) return;
-      if (!canvasRef.current?.offsetParent) return; // studio hidden
-      if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+      if (!canvasRef.current?.offsetParent) return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
+      else if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); }
+      else if (mod && e.key.toLowerCase() === "d") { e.preventDefault(); duplicate(); }
+      else if (mod) return;
+      else if (e.code === "Space") { e.preventDefault(); togglePlay(); }
       else if (e.key === "s" || e.key === "S") split();
       else if (e.key === "Delete" || e.key === "Backspace") remove();
       else if (e.key === "ArrowLeft") eng().seek(eng().t - 0.1);
@@ -156,18 +244,20 @@ export default function VideoStudio() {
   };
 
   const empty = clips.length === 0;
+  const h = hist.current!;
+  const pick = (e: React.ChangeEvent<HTMLInputElement>) => { void addMedia(e.target.files); e.target.value = ""; };
 
   return (
     <div className="studio"
       onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
       onDragLeave={(e) => { if (e.currentTarget === e.target) setDrag(false); }}
-      onDrop={(e) => { e.preventDefault(); setDrag(false); void addVideos(e.dataTransfer.files); }}
+      onDrop={(e) => { e.preventDefault(); setDrag(false); void addMedia(e.dataTransfer.files); }}
     >
       <div className="studio-main">
         <div className="toolbar">
           <label className="btn">
-            <Icon name="plus" /> Video
-            <input type="file" accept="video/*" multiple hidden onChange={(e) => { void addVideos(e.target.files); e.target.value = ""; }} />
+            <Icon name="plus" /> Media
+            <input type="file" accept="video/*,image/*" multiple hidden onChange={pick} />
           </label>
           <button className="btn" onClick={addText} disabled={empty}><Icon name="type" /> Text</button>
           <label className={"btn" + (empty ? " disabled" : "")}>
@@ -176,7 +266,7 @@ export default function VideoStudio() {
           </label>
           <span className="spacer" />
           <Seg<Aspect> value={aspect} options={(["16:9", "9:16", "1:1", "4:5"] as Aspect[]).map((a) => ({ value: a, label: a }))} onChange={setAspect} />
-          <select className="select" value={format} onChange={(e) => setFormat(e.target.value as "mp4" | "webm")}>
+          <select className="select" aria-label="Export format" value={format} onChange={(e) => setFormat(e.target.value as "mp4" | "webm")}>
             <option value="mp4">MP4</option>
             <option value="webm">WebM</option>
           </select>
@@ -189,27 +279,31 @@ export default function VideoStudio() {
           <canvas ref={canvasRef} className={empty ? "hidden" : ""} />
           {empty && (
             <label className={"dropzone" + (drag ? " over" : "")}>
-              <input type="file" accept="video/*" multiple hidden onChange={(e) => { void addVideos(e.target.files); e.target.value = ""; }} />
+              <input type="file" accept="video/*,image/*" multiple hidden onChange={pick} />
               <Icon name="film" size={28} />
-              <strong>Drop videos here</strong>
-              <span>or browse your files. MP4, MOV and WebM work.</span>
+              <strong>Drop videos or images here</strong>
+              <span>or browse your files. MP4, MOV, WebM, JPG, PNG and WebP work.</span>
             </label>
           )}
-          {error && <div className="notice" onClick={() => setError("")}>{error}</div>}
+          {error && <div className="notice" role="alert" onClick={() => setError("")}>{error}</div>}
         </div>
 
         <div className="transport">
-          <button className="icon-btn" title="Back to start" onClick={() => eng().seek(0)}><Icon name="skipBack" /></button>
-          <button className="icon-btn solid" title="Play / pause (Space)" onClick={togglePlay} disabled={empty}>
+          <button className="icon-btn" title="Back to start" aria-label="Back to start" onClick={() => eng().seek(0)}><Icon name="skipBack" /></button>
+          <button className="icon-btn solid" title="Play / pause (Space)" aria-label={playing ? "Pause" : "Play"} onClick={togglePlay} disabled={empty}>
             <Icon name={playing ? "pause" : "play"} />
           </button>
           <span className="timecode">{fmtTime(time)}<i> / {fmtTime(total)}</i></span>
           <span className="spacer" />
-          <button className="icon-btn" title="Split at playhead (S)" onClick={split} disabled={empty}><Icon name="scissors" /></button>
-          <button className="icon-btn" title="Delete selected" onClick={remove} disabled={!sel}><Icon name="trash" /></button>
+          <button className="icon-btn" title="Undo (Ctrl+Z)" aria-label="Undo" onClick={undo} disabled={!h.past.length && !h.pending}><Icon name="undo" /></button>
+          <button className="icon-btn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" onClick={redo} disabled={!h.future.length}><Icon name="redo" /></button>
+          <span className="divider" />
+          <button className="icon-btn" title="Split at playhead (S)" aria-label="Split at playhead" onClick={split} disabled={empty}><Icon name="scissors" /></button>
+          <button className="icon-btn" title="Duplicate (Ctrl+D)" aria-label="Duplicate clip" onClick={duplicate} disabled={sel?.kind !== "clip"}><Icon name="copy" /></button>
+          <button className="icon-btn" title="Delete selected" aria-label="Delete selected" onClick={remove} disabled={!sel}><Icon name="trash" /></button>
           <span className="divider" />
           <Icon name="minus" size={14} />
-          <input className="zoom" type="range" min={15} max={200} value={pps} onChange={(e) => setPps(+e.target.value)} />
+          <input className="zoom" type="range" aria-label="Timeline zoom" min={15} max={200} value={pps} onChange={(e) => setPps(+e.target.value)} />
           <Icon name="plus" size={14} />
         </div>
 
@@ -227,7 +321,7 @@ export default function VideoStudio() {
       />
 
       {exportPct !== null && (
-        <div className="modal">
+        <div className="modal" role="dialog" aria-label="Exporting">
           <div className="modal-card">
             <h2>Exporting</h2>
             <p className="hint">Rendering plays your edit through in real time, so it takes as long as the video. Keep this tab open and visible.</p>

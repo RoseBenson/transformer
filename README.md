@@ -3,12 +3,20 @@
 An in-browser video editor and document toolkit, in an editorial paper-and-ink design. Everything runs locally; files never leave the device.
 
 ## Video
+- Clips and still images on one timeline, with zoom/pan motion and fades
+- Undo/redo, duplicate
 - Multi-clip timeline: add, trim (drag clip edges), split (S), reorder (drag), delete
 - Text overlays (plain, outline, box) and music tracks, positioned on the timeline
 - Looks, colour grade, airbrush glow, vignette, per-clip speed and volume, mirror
 - Canvas formats: 16:9, 9:16, 1:1, 4:5
 - Export to MP4 (Chrome, Edge, Safari) or WebM. Speed, text, music and grade are baked in.
   Export renders in real time, so keep the tab open and visible.
+
+## Photos
+- Looks and colour grade (temperature, tint, highlights, shadows, fade, sharpen, grain)
+- Crop, rotate, flip
+- Retouch: remove object, clone, smooth, eraser, magic erase, with undo
+- Export JPG/PNG/WebP, or send to the video Studio
 
 ## Documents
 - PDF viewer with page thumbnails
@@ -29,7 +37,7 @@ npm run dev
 - Firefox cannot record MP4 directly and falls back to WebM.
 
 ## Pages
-`#/` landing, `#/studio` video, `#/documents` documents, `#/story` what it is and does.
+`#/` landing, `#/studio` video, `#/photos` photos, `#/documents` documents, `#/story` what it is and does.
 
 ## Accessibility
 - Studio uses a dark theme; the rest of the app is light. Both meet WCAG AA text contrast.

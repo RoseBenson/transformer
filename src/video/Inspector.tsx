@@ -1,6 +1,6 @@
+import GradePanel from "../GradePanel";
 import { Icon, Section, Seg, Slider } from "../ui";
-import { Adjust, NEUTRAL, PRESETS, cssFilter } from "./presets";
-import { ASPECTS, Aspect, Clip, MusicTrack, Selection, TextItem, TextStyle } from "./types";
+import { ASPECTS, Aspect, Clip, MusicTrack, Motion, Selection, TextItem, TextStyle } from "./types";
 
 interface Props {
   sel: Selection;
@@ -16,17 +16,12 @@ interface Props {
   onDelete: () => void;
 }
 
-const SLIDERS: { key: keyof Adjust; label: string; min: number; max: number }[] = [
-  { key: "brightness", label: "Brightness", min: 20, max: 200 },
-  { key: "contrast", label: "Contrast", min: 20, max: 200 },
-  { key: "saturate", label: "Saturation", min: 0, max: 300 },
-  { key: "hue", label: "Hue", min: -180, max: 180 },
-  { key: "sepia", label: "Warmth", min: 0, max: 100 },
-  { key: "grayscale", label: "Monochrome", min: 0, max: 100 },
-  { key: "blur", label: "Blur", min: 0, max: 12 },
-  { key: "glow", label: "Airbrush", min: 0, max: 100 },
-  { key: "vignette", label: "Vignette", min: 0, max: 100 },
-  { key: "tintAmount", label: "Grade strength", min: 0, max: 60 },
+const MOTIONS: { value: Motion; label: string }[] = [
+  { value: "none", label: "None" },
+  { value: "zoom-in", label: "Zoom in" },
+  { value: "zoom-out", label: "Zoom out" },
+  { value: "pan-left", label: "Pan ←" },
+  { value: "pan-right", label: "Pan →" },
 ];
 
 export default function Inspector(p: Props) {
@@ -35,41 +30,39 @@ export default function Inspector(p: Props) {
   const track = p.sel?.kind === "music" ? p.music.find((c) => c.id === p.sel!.id) : undefined;
 
   if (clip) {
-    const setAdj = (patch: Partial<Adjust>) => p.onClip(clip.id, { adj: { ...clip.adj, ...patch }, look: "Custom" });
+    const isImage = clip.kind === "image";
+    const dur = (clip.out - clip.in) / clip.speed;
     return (
       <div className="inspector">
-        <header><h2>Clip</h2><button className="icon-btn danger" title="Delete clip" onClick={p.onDelete}><Icon name="trash" /></button></header>
-        <Section title="Looks">
-          <div className="looks">
-            {PRESETS.map((pr) => {
-              const a = { ...NEUTRAL, ...pr.values };
-              return (
-                <button key={pr.name} className={"look" + (clip.look === pr.name ? " on" : "")}
-                  onClick={() => p.onClip(clip.id, { adj: a, look: pr.name })}>
-                  <div className="look-thumb">
-                    <div className="look-img" style={{ backgroundImage: `url(${clip.poster})`, filter: cssFilter(a) }} />
-                    {a.tintAmount > 0 && <div className="look-tint" style={{ background: a.tint, opacity: a.tintAmount / 100 }} />}
-                    {a.vignette > 0 && <div className="look-tint" style={{ background: `radial-gradient(transparent 40%, rgba(0,0,0,${a.vignette / 100}))` }} />}
-                  </div>
-                  <span>{pr.name}</span>
-                </button>
-              );
-            })}
+        <header>
+          <h2>{isImage ? "Image" : "Clip"}</h2>
+          <button className="icon-btn danger" title="Delete" aria-label="Delete" onClick={p.onDelete}><Icon name="trash" /></button>
+        </header>
+        <GradePanel
+          poster={clip.poster} adj={clip.adj} look={clip.look}
+          onChange={(adj, look) => p.onClip(clip.id, { adj, look })}
+          onApplyAll={() => p.onLookAll(clip)}
+        />
+        <Section title={isImage ? "Timing and motion" : "Speed, audio and motion"}>
+          {isImage ? (
+            <Slider label="Duration" min={1} max={30} step={0.5} unit=" s" value={+dur.toFixed(1)} onChange={(v) => p.onClip(clip.id, { out: v })} />
+          ) : (
+            <>
+              <Slider label="Speed" min={0.25} max={4} step={0.25} unit="×" value={clip.speed} onChange={(v) => p.onClip(clip.id, { speed: v })} />
+              <Slider label="Volume" min={0} max={1} step={0.05} value={clip.volume} onChange={(v) => p.onClip(clip.id, { volume: v })} />
+            </>
+          )}
+          <div className="stack">
+            <span className="mini-label">Camera motion</span>
+            <div className="chips">
+              {MOTIONS.map((m) => (
+                <button key={m.value} className={"chip" + (clip.motion === m.value ? " on" : "")} aria-pressed={clip.motion === m.value}
+                  onClick={() => p.onClip(clip.id, { motion: m.value })}>{m.label}</button>
+              ))}
+            </div>
           </div>
-          <button className="btn ghost" onClick={() => p.onLookAll(clip)}>Apply to all clips</button>
-        </Section>
-        <Section title="Adjust">
-          {SLIDERS.map((s) => (
-            <Slider key={s.key} label={s.label} min={s.min} max={s.max} value={clip.adj[s.key] as number}
-              onChange={(v) => setAdj({ [s.key]: v })} />
-          ))}
-          <label className="inline-row"><span>Grade colour</span>
-            <input type="color" value={clip.adj.tint} onChange={(e) => setAdj({ tint: e.target.value })} />
-          </label>
-        </Section>
-        <Section title="Speed &amp; audio">
-          <Slider label="Speed" min={0.25} max={4} step={0.25} unit="×" value={clip.speed} onChange={(v) => p.onClip(clip.id, { speed: v })} />
-          <Slider label="Volume" min={0} max={1} step={0.05} value={clip.volume} onChange={(v) => p.onClip(clip.id, { volume: v })} />
+          <Slider label="Fade in" min={0} max={Math.max(0.5, Math.min(3, dur / 2))} step={0.1} unit=" s" value={clip.fadeIn} onChange={(v) => p.onClip(clip.id, { fadeIn: v })} />
+          <Slider label="Fade out" min={0} max={Math.max(0.5, Math.min(3, dur / 2))} step={0.1} unit=" s" value={clip.fadeOut} onChange={(v) => p.onClip(clip.id, { fadeOut: v })} />
         </Section>
         <Section title="Frame">
           <Seg value={clip.fit} options={[{ value: "fill", label: "Fill" }, { value: "fit", label: "Fit" }]} onChange={(v) => p.onClip(clip.id, { fit: v })} />
@@ -84,7 +77,7 @@ export default function Inspector(p: Props) {
   if (text) {
     return (
       <div className="inspector">
-        <header><h2>Text</h2><button className="icon-btn danger" title="Delete text" onClick={p.onDelete}><Icon name="trash" /></button></header>
+        <header><h2>Text</h2><button className="icon-btn danger" title="Delete text" aria-label="Delete text" onClick={p.onDelete}><Icon name="trash" /></button></header>
         <Section title="Content">
           <textarea className="field" rows={3} value={text.text} onChange={(e) => p.onText(text.id, { text: e.target.value })} />
         </Section>
@@ -114,7 +107,7 @@ export default function Inspector(p: Props) {
   if (track) {
     return (
       <div className="inspector">
-        <header><h2>Music</h2><button className="icon-btn danger" title="Remove track" onClick={p.onDelete}><Icon name="trash" /></button></header>
+        <header><h2>Music</h2><button className="icon-btn danger" title="Remove track" aria-label="Remove track" onClick={p.onDelete}><Icon name="trash" /></button></header>
         <Section title={track.name}>
           <Slider label="Volume" min={0} max={1} step={0.05} value={track.volume} onChange={(v) => p.onMusic(track.id, { volume: v })} />
           <label className="num"><span>Starts at (s)</span>
@@ -131,7 +124,7 @@ export default function Inspector(p: Props) {
       <header><h2>Project</h2></header>
       <Section title="Canvas">
         <Seg<Aspect> value={p.aspect} options={(Object.keys(ASPECTS) as Aspect[]).map((a) => ({ value: a, label: a }))} onChange={p.onAspect} />
-        <p className="hint">Pick the format for where this will be posted. Select a clip, text or track on the timeline to edit it.</p>
+        <p className="hint">Pick the format for where this will be posted. Select a clip, image, text or track on the timeline to edit it.</p>
       </Section>
       <Section title="Shortcuts">
         <dl className="keys">
@@ -139,6 +132,8 @@ export default function Inspector(p: Props) {
           <dt>S</dt><dd>Split at playhead</dd>
           <dt>Delete</dt><dd>Remove selected</dd>
           <dt>← →</dt><dd>Step 0.1 s</dd>
+          <dt>Ctrl Z</dt><dd>Undo</dd>
+          <dt>Ctrl Shift Z</dt><dd>Redo</dd>
         </dl>
       </Section>
     </div>

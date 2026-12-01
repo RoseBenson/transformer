@@ -8,8 +8,11 @@ export const ASPECTS: Record<Aspect, [number, number]> = {
   "4:5": [1080, 1350],
 };
 
+export type Motion = "none" | "zoom-in" | "zoom-out" | "pan-left" | "pan-right";
+
 export interface Clip {
   id: string;
+  kind: "video" | "image";
   name: string;
   url: string;
   poster: string;
@@ -22,6 +25,9 @@ export interface Clip {
   fit: "fill" | "fit";
   adj: Adjust;
   look: string;
+  motion: Motion;
+  fadeIn: number;
+  fadeOut: number;
 }
 
 export type TextStyle = "plain" | "outline" | "box";

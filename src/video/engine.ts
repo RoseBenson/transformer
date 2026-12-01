@@ -1,4 +1,5 @@
-import { NEUTRAL, cssFilter } from "./presets";
+import { grader } from "../grade";
+import { NEUTRAL } from "./presets";
 import { ASPECTS, Clip, MusicTrack, Placed, Project, TextItem, layout, totalDuration, uid } from "./types";
 
 /**
@@ -14,6 +15,7 @@ export class Engine {
 
   private ctx: CanvasRenderingContext2D;
   private videos = new Map<string, HTMLVideoElement>();
+  private images = new Map<string, HTMLImageElement>();
   private audios = new Map<string, HTMLAudioElement>();
   private ac: AudioContext | null = null;
   private monitor: GainNode | null = null;
@@ -46,6 +48,18 @@ export class Engine {
   }
 
   // ---------- media loading ----------
+  private poster(src: CanvasImageSource, w: number, h: number) {
+    const pc = document.createElement("canvas");
+    pc.width = 320; pc.height = 180;
+    const s = Math.max(320 / w, 180 / h);
+    pc.getContext("2d")!.drawImage(src, (320 - w * s) / 2, (180 - h * s) / 2, w * s, h * s);
+    return pc.toDataURL("image/jpeg", 0.75);
+  }
+
+  private baseClip(): Omit<Clip, "id" | "kind" | "name" | "url" | "poster" | "srcDuration" | "in" | "out" | "motion" | "volume"> {
+    return { speed: 1, flip: false, fit: "fill", adj: { ...NEUTRAL }, look: "Original", fadeIn: 0, fadeOut: 0 };
+  }
+
   async loadVideo(file: File): Promise<Clip> {
     const url = URL.createObjectURL(file);
     const v = document.createElement("video");
@@ -57,22 +71,30 @@ export class Engine {
       v.onerror = () => rej(new Error(`Can't read ${file.name}`));
     });
     const dur = v.duration;
-    // poster frame for thumbnails
     v.currentTime = Math.min(0.5, dur / 3);
     await new Promise<void>((res) => { v.onseeked = () => res(); });
-    const pc = document.createElement("canvas");
-    pc.width = 320; pc.height = 180;
-    const pctx = pc.getContext("2d")!;
-    const s = Math.max(320 / v.videoWidth, 180 / v.videoHeight);
-    pctx.drawImage(v, (320 - v.videoWidth * s) / 2, (180 - v.videoHeight * s) / 2, v.videoWidth * s, v.videoHeight * s);
-    const poster = pc.toDataURL("image/jpeg", 0.75);
+    const poster = this.poster(v, v.videoWidth, v.videoHeight);
     v.currentTime = 0;
     v.onseeked = () => { if (!this.playing) this.draw(this.t); };
     this.wire(v);
     this.videos.set(url, v);
     return {
-      id: uid(), name: file.name.replace(/\.[^.]+$/, ""), url, poster, srcDuration: dur,
-      in: 0, out: dur, speed: 1, volume: 1, flip: false, fit: "fill", adj: { ...NEUTRAL }, look: "Original",
+      ...this.baseClip(), id: uid(), kind: "video", name: file.name.replace(/\.[^.]+$/, ""), url, poster,
+      srcDuration: dur, in: 0, out: dur, volume: 1, motion: "none",
+    };
+  }
+
+  /** Still images become clips with a fixed duration (extendable by dragging the clip's right edge). */
+  async loadImage(file: File, seconds = 4): Promise<Clip> {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.src = url;
+    try { await img.decode(); } catch { throw new Error(`Can't read ${file.name}`); }
+    this.images.set(url, img);
+    return {
+      ...this.baseClip(), id: uid(), kind: "image", name: file.name.replace(/\.[^.]+$/, ""), url,
+      poster: this.poster(img, img.naturalWidth, img.naturalHeight),
+      srcDuration: 3600, in: 0, out: seconds, volume: 0, motion: "zoom-in",
     };
   }
 
@@ -147,7 +169,7 @@ export class Engine {
   private sync(playing: boolean) {
     const t = this.t;
     const { cur, next } = this.active(t);
-    const curVid = cur ? this.videos.get(cur.clip.url) : undefined;
+    const curVid = cur && cur.clip.kind === "video" ? this.videos.get(cur.clip.url) : undefined;
     this.videos.forEach((v) => { if (v !== curVid && !v.paused) v.pause(); });
     if (cur && curVid) {
       const src = cur.clip.in + (t - cur.start) * cur.clip.speed;
@@ -161,8 +183,8 @@ export class Engine {
         if (Math.abs(curVid.currentTime - src) > 0.02) curVid.currentTime = src;
       }
     }
-    // warm up the next clip so the cut is clean
-    if (playing && next && cur && cur.end - t < 0.6) {
+    // warm up the next video clip so the cut is clean
+    if (playing && next && cur && next.clip.kind === "video" && cur.end - t < 0.6) {
       const nv = this.videos.get(next.clip.url);
       if (nv && nv !== curVid && Math.abs(nv.currentTime - next.clip.in) > 0.05) nv.currentTime = next.clip.in;
     }
@@ -189,6 +211,15 @@ export class Engine {
     }
   }
 
+  private source(c: Clip): { el: CanvasImageSource; w: number; h: number } | null {
+    if (c.kind === "image") {
+      const im = this.images.get(c.url);
+      return im && im.naturalWidth ? { el: im, w: im.naturalWidth, h: im.naturalHeight } : null;
+    }
+    const v = this.videos.get(c.url);
+    return v && v.videoWidth ? { el: v, w: v.videoWidth, h: v.videoHeight } : null;
+  }
+
   draw(t: number) {
     this.resize();
     const { ctx } = this;
@@ -198,42 +229,31 @@ export class Engine {
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, W, H);
     const { cur } = this.active(t);
-    const v = cur ? this.videos.get(cur.clip.url) : undefined;
-    if (cur && v && v.videoWidth) {
+    const s = cur ? this.source(cur.clip) : null;
+    if (cur && s) {
       const c = cur.clip;
-      const k = c.fit === "fill" ? Math.max(W / v.videoWidth, H / v.videoHeight) : Math.min(W / v.videoWidth, H / v.videoHeight);
-      const dw = v.videoWidth * k, dh = v.videoHeight * k;
-      const dx = (W - dw) / 2, dy = (H - dh) / 2;
+      const local = Math.max(0, Math.min(t - cur.start, cur.end - cur.start));
+      const span = Math.max(0.001, cur.end - cur.start);
+      const p = local / span;
+      let k = c.fit === "fill" ? Math.max(W / s.w, H / s.h) : Math.min(W / s.w, H / s.h);
+      let panX = 0;
+      if (c.motion === "zoom-in") k *= 1 + 0.15 * p;
+      else if (c.motion === "zoom-out") k *= 1.15 - 0.15 * p;
+      else if (c.motion === "pan-left") { k *= 1.12; panX = (0.5 - p) * W * 0.1; }
+      else if (c.motion === "pan-right") { k *= 1.12; panX = (p - 0.5) * W * 0.1; }
+      const dw = s.w * k, dh = s.h * k;
+      const dx = (W - dw) / 2 + panX, dy = (H - dh) / 2;
       if (c.flip) { ctx.translate(W, 0); ctx.scale(-1, 1); }
-      const a = c.adj;
-      ctx.filter = cssFilter(a);
-      ctx.drawImage(v, dx, dy, dw, dh);
-      ctx.filter = "none";
-      if (a.glow) {
-        ctx.globalAlpha = a.glow / 200;
-        ctx.globalCompositeOperation = "screen";
-        ctx.filter = "blur(14px) brightness(1.1)";
-        ctx.drawImage(v, dx, dy, dw, dh);
-        ctx.filter = "none";
-        ctx.globalCompositeOperation = "source-over";
-        ctx.globalAlpha = 1;
-      }
-      if (a.tintAmount) {
-        ctx.globalAlpha = a.tintAmount / 100;
-        ctx.globalCompositeOperation = "soft-light";
-        ctx.fillStyle = a.tint;
-        ctx.fillRect(0, 0, W, H);
-        ctx.globalCompositeOperation = "source-over";
-        ctx.globalAlpha = 1;
-      }
-      if (a.vignette) {
-        const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
-        g.addColorStop(0, "rgba(0,0,0,0)");
-        g.addColorStop(1, `rgba(0,0,0,${a.vignette / 100})`);
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, W, H);
-      }
+      grader.draw(ctx, s.el, dx, dy, dw, dh, c.adj, W, H, Math.floor(t * 24));
       ctx.setTransform(1, 0, 0, 1, 0, 0);
+      // fades to and from black
+      const fadeA = Math.min(c.fadeIn > 0 ? local / c.fadeIn : 1, c.fadeOut > 0 ? (span - local) / c.fadeOut : 1);
+      if (fadeA < 1) {
+        ctx.globalAlpha = 1 - Math.max(0, fadeA);
+        ctx.fillStyle = "#000";
+        ctx.fillRect(0, 0, W, H);
+        ctx.globalAlpha = 1;
+      }
     }
     for (const tx of this.project.texts) this.drawText(tx, t, W, H);
     ctx.restore();
@@ -323,6 +343,7 @@ export class Engine {
   dispose() {
     this.pause();
     this.videos.forEach((v, url) => { v.removeAttribute("src"); URL.revokeObjectURL(url); });
+    this.images.forEach((_, url) => URL.revokeObjectURL(url));
     this.audios.forEach((a) => { a.removeAttribute("src"); });
     void this.ac?.close();
   }
