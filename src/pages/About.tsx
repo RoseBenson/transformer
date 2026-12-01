@@ -39,7 +39,7 @@ export default function About() {
       <div className="rule-double" />
 
       <section className="prose two-col">
-        <p className="dropcap">
+        <p>
           Making things for an audience rarely stays in one tool. A clip needs cutting, colouring and captioning. A brochure arrives as a PDF
           and has to become something a designer can open. A report is a Word file that must go out as a PDF by five o&rsquo;clock.
           Transformer gathers those jobs into one workspace with a calm, uncluttered face.

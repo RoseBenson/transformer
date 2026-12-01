@@ -3,6 +3,7 @@ import VideoStudio from "./video/VideoStudio";
 import DocsHub from "./docs/DocsHub";
 import Landing from "./pages/Landing";
 import About from "./pages/About";
+import ComfortMenu from "./ComfortMenu";
 
 export type Route = "home" | "studio" | "documents" | "story";
 
@@ -36,16 +37,20 @@ export default function App() {
   }, []);
 
   return (
-    <div className="app">
+    <div className="app" data-theme={route === "studio" ? "dark" : "light"}>
+      <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to content</a>
       <header className="topbar">
         <a className="brand" href="#/">Transformer</a>
-        <nav className="tabs">
+        <div className="top-right">
+          <nav className="tabs" aria-label="Main">
           {NAV.map((n) => (
-            <a key={n.id} href={`#/${n.id}`} className={route === n.id ? "on" : ""}>{n.label}</a>
+            <a key={n.id} href={`#/${n.id}`} className={route === n.id ? "on" : ""} aria-current={route === n.id ? "page" : undefined}>{n.label}</a>
           ))}
         </nav>
+          <ComfortMenu />
+        </div>
       </header>
-      <main>
+      <main id="main" tabIndex={-1}>
         {route === "home" && <div className="page editorial" key="home"><Landing /></div>}
         {route === "story" && <div className="page editorial" key="story"><About /></div>}
         {seen.has("studio") && <div hidden={route !== "studio"} className="page"><VideoStudio /></div>}

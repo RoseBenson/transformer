@@ -30,3 +30,8 @@ npm run dev
 
 ## Pages
 `#/` landing, `#/studio` video, `#/documents` documents, `#/story` what it is and does.
+
+## Accessibility
+- Studio uses a dark theme; the rest of the app is light. Both meet WCAG AA text contrast.
+- **Reading** menu (top right): text size, an easy-to-read typeface (Atkinson Hyperlegible), roomy spacing and high contrast. Saved on the device.
+- Body copy is plain sans-serif at 16-18 px with a 60-64 character line length. Respects reduced-motion settings. Keyboard focus is always visible, with a skip link.

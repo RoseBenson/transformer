@@ -120,7 +120,7 @@ export default function VideoStudio() {
   // keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement;
+      const el = e.target instanceof Element ? e.target : document.body;
       if (el.closest("input, textarea, select") || el.closest("[hidden]")) return;
       if (!canvasRef.current?.offsetParent) return; // studio hidden
       if (e.code === "Space") { e.preventDefault(); togglePlay(); }
