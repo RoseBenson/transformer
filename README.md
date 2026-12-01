@@ -3,7 +3,11 @@
 An in-browser video editor and document toolkit, in an editorial paper-and-ink design. Everything runs locally; files never leave the device.
 
 ## Video
-- Clips and still images on one timeline, with zoom/pan motion and fades
+- Clips, still images and gradient backgrounds on one timeline, with zoom/pan motion, fades and clip transform
+- Transitions: crossfade, dips, pushes, wipes, zoom
+- Overlays: animated text (6 typefaces), shapes and image stickers; drag, resize and rotate on the preview
+- Library: media bin, voiceover recording, .srt caption import; music with waveforms and fades
+- Export at 720p/1080p, 24/30/60 fps
 - Undo/redo, duplicate
 - Multi-clip timeline: add, trim (drag clip edges), split (S), reorder (drag), delete
 - Text overlays (plain, outline, box) and music tracks, positioned on the timeline

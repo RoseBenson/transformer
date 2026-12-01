@@ -30,6 +30,10 @@ const PATHS: Record<string, ReactNode> = {
   merge: <path d="M6 3v6a6 6 0 0 0 6 6h6M18 21v-6M6 21V9M15 12l3 3-3 3" />,
   grid: (<><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /></>),
   check: <path d="M20 6 9 17l-5-5" />,
+  mic: (<><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3" /></>),
+  stop: <rect x="6" y="6" width="12" height="12" />,
+  panelLeft: (<><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 3v18" /></>),
+
   eraser: (<><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" /><path d="M22 21H7" /><path d="m5 11 9 9" /></>),
   wand: (<><path d="M21.6 3.6 20.4 2.4a1.2 1.2 0 0 0-1.7 0L2.4 18.7a1.2 1.2 0 0 0 0 1.7l1.2 1.2a1.2 1.2 0 0 0 1.7 0L21.6 5.3a1.2 1.2 0 0 0 0-1.7z" /><path d="m14 7 3 3M5 6v4M19 14v4M10 2v2M7 8H3M21 16h-4" /></>),
   brush: (<><path d="m9.1 11.9 8-8a2.85 2.85 0 1 1 4 4l-8 8.1" /><path d="M7.1 14.9c-1.7 0-3 1.3-3 3 0 1.3-2.5 1.5-2 2 1.1 1.1 2.5 2 4 2 2.2 0 4-1.8 4-4a3 3 0 0 0-3-3z" /></>),

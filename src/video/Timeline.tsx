@@ -1,10 +1,10 @@
 import { useRef, useState } from "react";
 import { Icon } from "../ui";
-import { Clip, MusicTrack, Selection, TextItem, layout } from "./types";
+import { Clip, MusicTrack, Overlay, Selection, layout } from "./types";
 
 interface Props {
   clips: Clip[];
-  texts: TextItem[];
+  overlays: Overlay[];
   music: MusicTrack[];
   time: number;
   total: number;
@@ -13,7 +13,7 @@ interface Props {
   onSeek: (t: number) => void;
   onSelect: (s: Selection) => void;
   onClip: (id: string, patch: Partial<Clip>) => void;
-  onText: (id: string, patch: Partial<TextItem>) => void;
+  onOverlay: (id: string, patch: Partial<Overlay>) => void;
   onMusic: (id: string, patch: Partial<MusicTrack>) => void;
   onReorder: (id: string, index: number) => void;
 }
@@ -34,14 +34,28 @@ function trackPointer(e: React.PointerEvent, move: (dx: number) => void, end?: (
 }
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+const LANE = 34;
+
+const labelOf = (o: Overlay) => (o.kind === "text" ? o.text.split("\n")[0] || "Text" : o.kind === "shape" ? o.shape : o.name);
 
 export default function Timeline(p: Props) {
   const contentRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ id: string; dx: number } | null>(null);
   const placed = layout(p.clips);
 
+  // pack overlays into lanes so stacked elements stay readable
+  const lanes: number[] = [];
+  const laneOf = new Map<string, number>();
+  [...p.overlays].sort((a, b) => a.start - b.start).forEach((o) => {
+    let i = lanes.findIndex((end) => end <= o.start + 0.01);
+    if (i < 0) { i = lanes.length; lanes.push(0); }
+    lanes[i] = o.start + o.dur;
+    laneOf.set(o.id, i);
+  });
+  const overlayH = Math.max(44, lanes.length * LANE + 10);
+
   const extent = Math.max(
-    p.total, ...p.texts.map((t) => t.start + t.dur), ...p.music.map((m) => m.offset + m.srcDuration), 10,
+    p.total, ...p.overlays.map((o) => o.start + o.dur), ...p.music.map((m) => m.offset + m.srcDuration), 10,
   ) + 4;
   const width = extent * p.pps;
 
@@ -69,9 +83,9 @@ export default function Timeline(p: Props) {
     <div className="timeline">
       <div className="tl-labels">
         <div className="tl-corner" />
-        <div className="tl-label"><Icon name="film" /></div>
-        <div className="tl-label thin"><Icon name="type" /></div>
-        <div className="tl-label thin"><Icon name="music" /></div>
+        <div className="tl-label" title="Video and images"><Icon name="film" /></div>
+        <div className="tl-label thin" style={{ height: overlayH }} title="Text, shapes and stickers"><Icon name="layers" /></div>
+        <div className="tl-label thin" title="Audio"><Icon name="music" /></div>
       </div>
       <div className="tl-scroll">
         <div className="tl-content" ref={contentRef} style={{ width }}>
@@ -84,17 +98,17 @@ export default function Timeline(p: Props) {
           </div>
 
           <div className="tl-track video" onPointerDown={emptyDown}>
-            {placed.map(({ clip, start }, i) => {
-              const dur = (clip.out - clip.in) / clip.speed;
+            {placed.map(({ clip, start, end, overlap }, i) => {
+              const dur = end - start;
               const dragging = drag?.id === clip.id;
               const selected = p.sel?.kind === "clip" && p.sel.id === clip.id;
               return (
                 <div
                   key={clip.id}
-                  className={"clip" + (selected ? " sel" : "") + (dragging ? " dragging" : "")}
+                  className={"clip" + (selected ? " sel" : "") + (dragging ? " dragging" : "") + (clip.kind === "color" ? " solid" : "")}
                   style={{
                     left: start * p.pps, width: Math.max(8, dur * p.pps), backgroundImage: `url(${clip.poster})`,
-                    transform: dragging ? `translateX(${drag!.dx}px)` : undefined,
+                    transform: dragging ? `translateX(${drag!.dx}px)` : undefined, zIndex: selected ? 3 : i + 1,
                   }}
                   onPointerDown={(e) => {
                     p.onSelect({ kind: "clip", id: clip.id });
@@ -108,6 +122,7 @@ export default function Timeline(p: Props) {
                     });
                   }}
                 >
+                  {overlap > 0 && <div className="trans" style={{ width: overlap * p.pps }} title={`Transition: ${clip.transition.type}`} />}
                   <div
                     className="handle l"
                     onPointerDown={(e) => {
@@ -128,28 +143,28 @@ export default function Timeline(p: Props) {
                 </div>
               );
             })}
-            {!p.clips.length && <div className="tl-empty">Add a video to start your timeline</div>}
+            {!p.clips.length && <div className="tl-empty">Add a video, image or background to start your timeline</div>}
           </div>
 
-          <div className="tl-track thin" onPointerDown={emptyDown}>
-            {p.texts.map((t) => (
+          <div className="tl-track thin" style={{ height: overlayH }} onPointerDown={emptyDown}>
+            {p.overlays.map((o) => (
               <div
-                key={t.id}
-                className={"block text" + (p.sel?.kind === "text" && p.sel.id === t.id ? " sel" : "")}
-                style={{ left: t.start * p.pps, width: Math.max(8, t.dur * p.pps) }}
+                key={o.id}
+                className={`block ${o.kind}` + (p.sel?.kind === "overlay" && p.sel.id === o.id ? " sel" : "")}
+                style={{ left: o.start * p.pps, width: Math.max(8, o.dur * p.pps), top: 6 + (laneOf.get(o.id) ?? 0) * LANE }}
                 onPointerDown={(e) => {
-                  p.onSelect({ kind: "text", id: t.id });
-                  const base = t.start;
-                  trackPointer(e, (dx) => p.onText(t.id, { start: Math.max(0, base + dx / p.pps) }));
+                  p.onSelect({ kind: "overlay", id: o.id });
+                  const base = o.start;
+                  trackPointer(e, (dx) => p.onOverlay(o.id, { start: Math.max(0, base + dx / p.pps) }));
                 }}
               >
-                <span>{t.text || "Text"}</span>
+                <span>{labelOf(o)}</span>
                 <div
                   className="handle r"
                   onPointerDown={(e) => {
-                    p.onSelect({ kind: "text", id: t.id });
-                    const base = t.dur;
-                    trackPointer(e, (dx) => p.onText(t.id, { dur: Math.max(0.3, base + dx / p.pps) }));
+                    p.onSelect({ kind: "overlay", id: o.id });
+                    const base = o.dur;
+                    trackPointer(e, (dx) => p.onOverlay(o.id, { dur: Math.max(0.3, base + dx / p.pps) }));
                   }}
                 />
               </div>
@@ -168,6 +183,11 @@ export default function Timeline(p: Props) {
                   trackPointer(e, (dx) => p.onMusic(m.id, { offset: Math.max(0, base + dx / p.pps) }));
                 }}
               >
+                {m.peaks.length > 0 && (
+                  <svg className="wave" viewBox={`0 0 ${m.peaks.length} 1`} preserveAspectRatio="none" aria-hidden>
+                    <path d={m.peaks.map((v, i) => `M${i + 0.5} ${0.5 - Math.max(0.04, v) * 0.5}V${0.5 + Math.max(0.04, v) * 0.5}`).join("")} />
+                  </svg>
+                )}
                 <span>{m.name}</span>
               </div>
             ))}

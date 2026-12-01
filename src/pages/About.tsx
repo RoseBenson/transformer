@@ -1,12 +1,12 @@
 import Footer from "./Footer";
 
 const VIDEO = [
-  ["Video and images", "Put clips and still images on one timeline. Trim by dragging edges, split at the playhead, reorder by dragging, duplicate and undo."],
-  ["Looks", "Sixteen one-click looks, from Cinematic and Noir to Matte Film and Neon Night, previewed on your own footage."],
-  ["Colour grade", "Brightness, contrast, highlights, shadows, fade, temperature, tint, saturation, sharpen, vignette, film grain and an airbrush glow."],
-  ["Motion and fades", "Add a slow zoom or pan to any clip or image, and fade in or out of black."],
-  ["Text and music", "Titles in plain, outline or box styles, and music tracks placed anywhere on the timeline."],
-  ["Speed and formats", "Run a clip from a quarter speed to four times. Compose for 16:9, 9:16, 1:1 or 4:5 and export to MP4 or WebM."],
+  ["Video and images", "Put clips, still images and colour backgrounds on one timeline. Trim by dragging edges, split at the playhead, reorder, duplicate and undo."],
+  ["Looks and grade", "Sixteen one-click looks and a full grade: highlights, shadows, fade, temperature, tint, sharpen, vignette, film grain and an airbrush glow."],
+  ["Transitions", "Crossfades, dips to black or white, pushes, wipes and zooms between clips, with a length you set."],
+  ["Text, shapes and stickers", "Eight text styles in six typefaces with animated entrances, plus shapes and image stickers. Drag, resize and rotate them right on the preview."],
+  ["Library and captions", "A media bin, gradient backgrounds, voiceover recording from your microphone, and caption import from .srt files."],
+  ["Sound and export", "Music with waveforms and fades, clip speed from a quarter to four times, and export at 720p or 1080p, 24, 30 or 60 frames, as MP4 or WebM."],
 ];
 
 const PHOTO = [

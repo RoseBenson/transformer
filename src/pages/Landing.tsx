@@ -39,7 +39,7 @@ const CONTENTS = [
 const FEATURES = [
   {
     n: "I", title: "Edit",
-    body: "A timeline for video and still images, with trims, cuts, text, music and camera motion. Sixteen looks and a full colour grade, framed for any format from widescreen to vertical.",
+    body: "A timeline for video, images and backgrounds, with transitions, animated text, shapes, stickers, voiceover and music. Sixteen looks and a full colour grade, in any format from widescreen to vertical.",
   },
   {
     n: "II", title: "Retouch",
