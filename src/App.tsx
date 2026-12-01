@@ -1,33 +1,31 @@
 import { useState } from "react";
 import VideoStudio from "./video/VideoStudio";
 import DocsHub from "./docs/DocsHub";
+import { Icon, IconName } from "./ui";
 
 type Page = "video" | "docs";
 
-const PAGES: { id: Page; label: string; icon: string }[] = [
-  { id: "video", label: "Video Studio", icon: "◉" },
-  { id: "docs", label: "Document Hub", icon: "◧" },
+const PAGES: { id: Page; label: string; icon: IconName }[] = [
+  { id: "video", label: "Video", icon: "film" },
+  { id: "docs", label: "Documents", icon: "file" },
 ];
 
 export default function App() {
-  const [page, setPage] = useState<Page>("video");
+  const [page, setPage] = useState<Page>(location.hash === "#docs" ? "docs" : "video");
   return (
     <div className="app">
-      <div className="aurora" aria-hidden />
-      <header className="topbar glass">
-        <div className="logo">
-          <span className="logo-mark">▲</span>
-          <span>Transformer</span>
+      <header className="topbar">
+        <div className="brand">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden><path d="M12 3 22 20H2z" fill="currentColor" /></svg>
+          Transformer
         </div>
-        <nav className="seg">
+        <nav className="tabs">
           {PAGES.map((p) => (
-            <button key={p.id} className={page === p.id ? "active" : ""} onClick={() => setPage(p.id)}>
-              <i>{p.icon}</i>
-              {p.label}
+            <button key={p.id} className={page === p.id ? "on" : ""} onClick={() => setPage(p.id)}>
+              <Icon name={p.icon} size={15} />{p.label}
             </button>
           ))}
         </nav>
-        <div className="status"><span className="dot" /> Runs locally · your files never leave your device</div>
       </header>
       <main>
         {/* Both stay mounted so work isn't lost when switching pages */}

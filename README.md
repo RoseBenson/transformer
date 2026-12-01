@@ -1,12 +1,21 @@
 # Transformer
 
-A sleek, in-browser creative suite. Everything runs locally; files never leave your device.
+An in-browser video editor and document toolkit. Everything runs locally; files never leave the device.
 
-## Video Studio
-Upload a clip, then apply cinematic looks (Cinematic, Teal & Orange, Noir, Airbrush, Dreamy…), colour grade, brighten, glow, vignette, mirror, and export to WebM.
+## Video
+- Multi-clip timeline: add, trim (drag clip edges), split (S), reorder (drag), delete
+- Text overlays (plain, outline, box) and music tracks, positioned on the timeline
+- Looks, colour grade, airbrush glow, vignette, per-clip speed and volume, mirror
+- Canvas formats: 16:9, 9:16, 1:1, 4:5
+- Export to MP4 (Chrome, Edge, Safari) or WebM. Speed, text, music and grade are baked in.
+  Export renders in real time, so keep the tab open and visible.
 
-## Document Hub
-Tabs for: PDF viewer, PDF editing (merge / rotate / delete / extract / watermark), Word → PDF, Images → PDF, and PDF → InDesign-ready text + page images.
+## Documents
+- PDF viewer with page thumbnails
+- Edit: merge, split to pages, keep/delete pages, rotate, reverse, page numbers, watermark
+- Word to PDF (via print), HTML or text
+- Images: combine into a PDF, convert between PNG, JPG and WebP
+- Convert PDF to InDesign (.idml, live text frames), Word (.docx), text, or page images
 
 ## Run
 ```
@@ -14,7 +23,7 @@ npm install
 npm run dev
 ```
 
-## Roadmap
-- Timeline with multi-clip cutting, text and music
-- MP4 export and baked-in speed changes (ffmpeg.wasm)
-- Real .idml export and more conversions (server-side)
+## Known limits
+- IDML contains text frames only (no images or vector art) and has not been opened in InDesign yet.
+- PDF to Word/IDML needs selectable text; scanned PDFs need OCR first.
+- Firefox cannot record MP4 directly and falls back to WebM.

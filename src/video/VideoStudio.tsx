@@ -1,193 +1,241 @@
-import { useEffect, useRef, useState } from "react";
-import { Adjust, NEUTRAL, PRESETS, cssFilter } from "./presets";
-
-const SLIDERS: { key: keyof Adjust; label: string; min: number; max: number }[] = [
-  { key: "brightness", label: "Brighten", min: 20, max: 200 },
-  { key: "contrast", label: "Contrast", min: 20, max: 200 },
-  { key: "saturate", label: "Saturation", min: 0, max: 300 },
-  { key: "hue", label: "Hue shift", min: -180, max: 180 },
-  { key: "sepia", label: "Warmth / Sepia", min: 0, max: 100 },
-  { key: "grayscale", label: "Black & white", min: 0, max: 100 },
-  { key: "blur", label: "Blur", min: 0, max: 12 },
-  { key: "glow", label: "Airbrush glow", min: 0, max: 100 },
-  { key: "vignette", label: "Vignette", min: 0, max: 100 },
-  { key: "tintAmount", label: "Grade tint", min: 0, max: 60 },
-];
-
-/** Draw one frame with all effects onto a canvas context (used for export). */
-function drawFrame(ctx: CanvasRenderingContext2D, v: HTMLVideoElement, a: Adjust, w: number, h: number) {
-  ctx.filter = cssFilter(a);
-  ctx.drawImage(v, 0, 0, w, h);
-  ctx.filter = "none";
-  if (a.glow) {
-    ctx.globalAlpha = a.glow / 200;
-    ctx.globalCompositeOperation = "screen";
-    ctx.filter = "blur(10px) brightness(1.1)";
-    ctx.drawImage(v, 0, 0, w, h);
-    ctx.filter = "none";
-    ctx.globalCompositeOperation = "source-over";
-    ctx.globalAlpha = 1;
-  }
-  if (a.tintAmount) {
-    ctx.globalAlpha = a.tintAmount / 100;
-    ctx.globalCompositeOperation = "soft-light";
-    ctx.fillStyle = a.tint;
-    ctx.fillRect(0, 0, w, h);
-    ctx.globalCompositeOperation = "source-over";
-    ctx.globalAlpha = 1;
-  }
-  if (a.vignette) {
-    const g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.3, w / 2, h / 2, Math.max(w, h) * 0.75);
-    g.addColorStop(0, "rgba(0,0,0,0)");
-    g.addColorStop(1, `rgba(0,0,0,${a.vignette / 100})`);
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
-  }
-}
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Icon, Seg, fmtTime } from "../ui";
+import { Engine } from "./engine";
+import Inspector from "./Inspector";
+import Timeline from "./Timeline";
+import { Aspect, Clip, MusicTrack, Project, Selection, TextItem, layout, totalDuration, uid } from "./types";
 
 export default function VideoStudio() {
-  const [src, setSrc] = useState<string | null>(null);
-  const [adj, setAdj] = useState<Adjust>(NEUTRAL);
-  const [preset, setPreset] = useState("Original");
-  const [speed, setSpeed] = useState(1);
-  const [flip, setFlip] = useState(false);
-  const [exporting, setExporting] = useState(false);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const engRef = useRef<Engine | null>(null);
+  const [clips, setClips] = useState<Clip[]>([]);
+  const [texts, setTexts] = useState<TextItem[]>([]);
+  const [music, setMusic] = useState<MusicTrack[]>([]);
+  const [aspect, setAspect] = useState<Aspect>("16:9");
+  const [sel, setSel] = useState<Selection>(null);
+  const [time, setTime] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [pps, setPps] = useState(60);
+  const [format, setFormat] = useState<"mp4" | "webm">("mp4");
+  const [exportPct, setExportPct] = useState<number | null>(null);
+  const [error, setError] = useState("");
   const [drag, setDrag] = useState(false);
-  const videoRef = useRef<HTMLVideoElement>(null);
 
-  useEffect(() => () => { if (src) URL.revokeObjectURL(src); }, [src]);
-  useEffect(() => { if (videoRef.current) videoRef.current.playbackRate = speed; }, [speed, src]);
+  const total = totalDuration(clips);
+  const project: Project = { clips, texts, music, aspect };
 
-  const onFile = (f?: File) => {
-    if (!f || !f.type.startsWith("video/")) return;
-    if (src) URL.revokeObjectURL(src);
-    setSrc(URL.createObjectURL(f));
+  // engine lifetime
+  useEffect(() => {
+    const eng = new Engine(canvasRef.current!);
+    eng.onTime = setTime;
+    eng.onPlay = setPlaying;
+    engRef.current = eng;
+    return () => { eng.dispose(); engRef.current = null; };
+  }, []);
+
+  // keep engine in sync with state, redraw when idle
+  useEffect(() => {
+    const eng = engRef.current;
+    if (!eng) return;
+    eng.project = project;
+    if (eng.t > eng.total) eng.t = eng.total;
+    if (!eng.playing) eng.seek(eng.t);
+  });
+
+  const eng = () => engRef.current!;
+
+  const addVideos = async (files: FileList | File[] | null) => {
+    if (!files) return;
+    setError("");
+    try {
+      const made: Clip[] = [];
+      for (const f of Array.from(files)) {
+        if (!f.type.startsWith("video/")) continue;
+        made.push(await eng().loadVideo(f));
+      }
+      if (!made.length) return;
+      if (!clips.length) {
+        const probe = document.createElement("video");
+        probe.src = made[0].url;
+        probe.onloadedmetadata = () => setAspect(probe.videoHeight > probe.videoWidth ? "9:16" : "16:9");
+      }
+      setClips((c) => [...c, ...made]);
+      setSel({ kind: "clip", id: made[0].id });
+    } catch (e) { setError((e as Error).message); }
   };
 
-  const applyPreset = (name: string) => {
-    setPreset(name);
-    const p = PRESETS.find((x) => x.name === name)!;
-    setAdj({ ...NEUTRAL, ...p.values });
+  const addMusic = async (files: FileList | null) => {
+    const f = files?.[0];
+    if (!f) return;
+    try {
+      const m = await eng().loadMusic(f);
+      setMusic((x) => [...x, m]);
+      setSel({ kind: "music", id: m.id });
+    } catch (e) { setError((e as Error).message); }
   };
 
-  const exportVideo = async () => {
-    const v = videoRef.current;
-    if (!v || !src) return;
-    setExporting(true);
-    const w = v.videoWidth, h = v.videoHeight;
-    const canvas = document.createElement("canvas");
-    canvas.width = w; canvas.height = h;
-    const ctx = canvas.getContext("2d")!;
-    const stream = canvas.captureStream(30);
-    const vs = (v as HTMLVideoElement & { captureStream?: () => MediaStream }).captureStream?.();
-    vs?.getAudioTracks().forEach((t) => stream.addTrack(t));
-    const rec = new MediaRecorder(stream, { mimeType: "video/webm" });
-    const chunks: Blob[] = [];
-    rec.ondataavailable = (e) => chunks.push(e.data);
-    let raf = 0;
-    const loop = () => {
-      ctx.save();
-      if (flip) { ctx.translate(w, 0); ctx.scale(-1, 1); }
-      drawFrame(ctx, v, adj, w, h);
-      ctx.restore();
-      raf = requestAnimationFrame(loop);
+  const addText = () => {
+    const t: TextItem = {
+      id: uid(), text: "Your text", start: Math.min(time, Math.max(0, total - 1)), dur: Math.min(3, Math.max(1, total || 3)),
+      color: "#ffffff", size: 7, y: 50, style: "plain",
     };
-    const stopped = new Promise<void>((res) => { rec.onstop = () => res(); });
-    v.currentTime = 0;
-    rec.start();
-    await v.play();
-    loop();
-    await new Promise<void>((res) => { v.onended = () => res(); });
-    cancelAnimationFrame(raf);
-    rec.stop();
-    await stopped;
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob(chunks, { type: "video/webm" }));
-    a.download = "transformer-clip.webm";
-    a.click();
-    setExporting(false);
+    setTexts((x) => [...x, t]);
+    setSel({ kind: "text", id: t.id });
   };
+
+  const patchClip = useCallback((id: string, p: Partial<Clip>) => setClips((c) => c.map((x) => (x.id === id ? { ...x, ...p } : x))), []);
+  const patchText = useCallback((id: string, p: Partial<TextItem>) => setTexts((c) => c.map((x) => (x.id === id ? { ...x, ...p } : x))), []);
+  const patchMusic = useCallback((id: string, p: Partial<MusicTrack>) => setMusic((c) => c.map((x) => (x.id === id ? { ...x, ...p } : x))), []);
+
+  const split = () => {
+    const placed = layout(clips);
+    const hit = placed.find((p) => time > p.start + 0.1 && time < p.end - 0.1);
+    if (!hit) return;
+    const c = hit.clip;
+    const at = c.in + (time - hit.start) * c.speed;
+    const a: Clip = { ...c, out: at };
+    const b: Clip = { ...c, id: uid(), in: at };
+    setClips((all) => all.flatMap((x) => (x.id === c.id ? [a, b] : [x])));
+    setSel({ kind: "clip", id: b.id });
+  };
+
+  const remove = () => {
+    if (!sel) return;
+    if (sel.kind === "clip") setClips((c) => c.filter((x) => x.id !== sel.id));
+    if (sel.kind === "text") setTexts((c) => c.filter((x) => x.id !== sel.id));
+    if (sel.kind === "music") setMusic((c) => c.filter((x) => x.id !== sel.id));
+    setSel(null);
+  };
+
+  const reorder = (id: string, index: number) =>
+    setClips((all) => {
+      const from = all.findIndex((c) => c.id === id);
+      const next = all.filter((c) => c.id !== id);
+      next.splice(Math.min(index, next.length), 0, all[from]);
+      return next;
+    });
+
+  const togglePlay = () => (playing ? eng().pause() : void eng().play());
+
+  // keyboard shortcuts
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (el.closest("input, textarea, select") || el.closest("[hidden]")) return;
+      if (!canvasRef.current?.offsetParent) return; // studio hidden
+      if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+      else if (e.key === "s" || e.key === "S") split();
+      else if (e.key === "Delete" || e.key === "Backspace") remove();
+      else if (e.key === "ArrowLeft") eng().seek(eng().t - 0.1);
+      else if (e.key === "ArrowRight") eng().seek(eng().t + 0.1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  const doExport = async () => {
+    const e = eng();
+    setSel(null);
+    setExportPct(0);
+    const prev = e.onTime;
+    e.onTime = (t) => { prev(t); setExportPct(Math.min(100, Math.round((t / e.total) * 100))); };
+    try {
+      const out = await e.render(format);
+      if (out) {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(out.blob);
+        a.download = `transformer-export.${out.ext}`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        if (format === "mp4" && out.ext !== "mp4") setError("This browser can't write MP4 directly, so a WebM file was saved. Chrome or Edge will give you MP4.");
+      }
+    } catch (err) { setError((err as Error).message); }
+    e.onTime = prev;
+    setExportPct(null);
+    e.seek(0);
+  };
+
+  const empty = clips.length === 0;
 
   return (
-    <div className="studio">
-      <section className="stage glass">
-        {src ? (
-          <div className="video-wrap" style={{ transform: flip ? "scaleX(-1)" : undefined }}>
-            <video ref={videoRef} src={src} controls style={{ filter: cssFilter(adj) }} />
-            {adj.glow > 0 && <div className="fx glow" style={{ opacity: adj.glow / 200 }} />}
-            {adj.tintAmount > 0 && (
-              <div className="fx" style={{ background: adj.tint, opacity: adj.tintAmount / 100, mixBlendMode: "soft-light" }} />
-            )}
-            {adj.vignette > 0 && (
-              <div className="fx" style={{ background: `radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,${adj.vignette / 100}) 100%)` }} />
-            )}
-          </div>
-        ) : (
-          <label
-            className={drag ? "dropzone over" : "dropzone"}
-            onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
-            onDragLeave={() => setDrag(false)}
-            onDrop={(e) => { e.preventDefault(); setDrag(false); onFile(e.dataTransfer.files[0]); }}
-          >
-            <input type="file" accept="video/*" hidden onChange={(e) => onFile(e.target.files?.[0])} />
-            <div className="orb">◉</div>
-            <strong>Drop a clip to start creating</strong>
-            <span>or click to browse · MP4, MOV, WebM</span>
-          </label>
-        )}
-      </section>
-
-      <aside className="panel glass">
-        <div className="row">
+    <div className="studio"
+      onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
+      onDragLeave={(e) => { if (e.currentTarget === e.target) setDrag(false); }}
+      onDrop={(e) => { e.preventDefault(); setDrag(false); void addVideos(e.dataTransfer.files); }}
+    >
+      <div className="studio-main">
+        <div className="toolbar">
           <label className="btn">
-            Replace clip
-            <input type="file" accept="video/*" hidden onChange={(e) => onFile(e.target.files?.[0])} />
+            <Icon name="plus" /> Video
+            <input type="file" accept="video/*" multiple hidden onChange={(e) => { void addVideos(e.target.files); e.target.value = ""; }} />
           </label>
-          <button className="btn primary" disabled={!src || exporting} onClick={exportVideo}>
-            {exporting ? "Rendering…" : "Export ⬇"}
+          <button className="btn" onClick={addText} disabled={empty}><Icon name="type" /> Text</button>
+          <label className={"btn" + (empty ? " disabled" : "")}>
+            <Icon name="music" /> Music
+            <input type="file" accept="audio/*" hidden disabled={empty} onChange={(e) => { void addMusic(e.target.files); e.target.value = ""; }} />
+          </label>
+          <span className="spacer" />
+          <Seg<Aspect> value={aspect} options={(["16:9", "9:16", "1:1", "4:5"] as Aspect[]).map((a) => ({ value: a, label: a }))} onChange={setAspect} />
+          <select className="select" value={format} onChange={(e) => setFormat(e.target.value as "mp4" | "webm")}>
+            <option value="mp4">MP4</option>
+            <option value="webm">WebM</option>
+          </select>
+          <button className="btn primary" disabled={empty || exportPct !== null} onClick={doExport}>
+            <Icon name="download" /> Export
           </button>
         </div>
 
-        <h3>Looks</h3>
-        <div className="presets">
-          {PRESETS.map((p) => (
-            <button key={p.name} className={preset === p.name ? "chip active" : "chip"} onClick={() => applyPreset(p.name)}>
-              <span>{p.emoji}</span>{p.name}
-            </button>
-          ))}
+        <div className="stage">
+          <canvas ref={canvasRef} className={empty ? "hidden" : ""} />
+          {empty && (
+            <label className={"dropzone" + (drag ? " over" : "")}>
+              <input type="file" accept="video/*" multiple hidden onChange={(e) => { void addVideos(e.target.files); e.target.value = ""; }} />
+              <Icon name="film" size={28} />
+              <strong>Drop videos here</strong>
+              <span>or browse your files. MP4, MOV and WebM work.</span>
+            </label>
+          )}
+          {error && <div className="notice" onClick={() => setError("")}>{error}</div>}
         </div>
 
-        <h3>Colour grade &amp; effects</h3>
-        {SLIDERS.map((s) => (
-          <label key={s.key} className="slider">
-            <span>{s.label}<em>{adj[s.key] as number}</em></span>
-            <input
-              type="range" min={s.min} max={s.max} value={adj[s.key] as number}
-              style={{ "--pct": `${(((adj[s.key] as number) - s.min) / (s.max - s.min)) * 100}%` } as React.CSSProperties}
-              onChange={(e) => { setPreset(""); setAdj({ ...adj, [s.key]: +e.target.value }); }}
-            />
-          </label>
-        ))}
-        <label className="slider inline">
-          <span>Grade colour</span>
-          <input type="color" value={adj.tint} onChange={(e) => setAdj({ ...adj, tint: e.target.value })} />
-        </label>
-
-        <h3>Transform</h3>
-        <label className="slider">
-          <span>Speed<em>{speed}x</em></span>
-          <input
-            type="range" min={0.25} max={3} step={0.25} value={speed}
-            style={{ "--pct": `${((speed - 0.25) / 2.75) * 100}%` } as React.CSSProperties}
-            onChange={(e) => setSpeed(+e.target.value)}
-          />
-        </label>
-        <div className="row">
-          <button className={flip ? "chip active" : "chip"} onClick={() => setFlip(!flip)}>↔ Mirror</button>
-          <button className="chip" onClick={() => { applyPreset("Original"); setSpeed(1); setFlip(false); }}>Reset</button>
+        <div className="transport">
+          <button className="icon-btn" title="Back to start" onClick={() => eng().seek(0)}><Icon name="skipBack" /></button>
+          <button className="icon-btn solid" title="Play / pause (Space)" onClick={togglePlay} disabled={empty}>
+            <Icon name={playing ? "pause" : "play"} />
+          </button>
+          <span className="timecode">{fmtTime(time)}<i> / {fmtTime(total)}</i></span>
+          <span className="spacer" />
+          <button className="icon-btn" title="Split at playhead (S)" onClick={split} disabled={empty}><Icon name="scissors" /></button>
+          <button className="icon-btn" title="Delete selected" onClick={remove} disabled={!sel}><Icon name="trash" /></button>
+          <span className="divider" />
+          <Icon name="minus" size={14} />
+          <input className="zoom" type="range" min={15} max={200} value={pps} onChange={(e) => setPps(+e.target.value)} />
+          <Icon name="plus" size={14} />
         </div>
-        <p className="hint">Export renders in real time to WebM. Speed is preview-only for now.</p>
-      </aside>
+
+        <Timeline
+          clips={clips} texts={texts} music={music} time={time} total={total} pps={pps} sel={sel}
+          onSeek={(t) => eng().seek(t)} onSelect={setSel}
+          onClip={patchClip} onText={patchText} onMusic={patchMusic} onReorder={reorder}
+        />
+      </div>
+
+      <Inspector
+        sel={sel} clips={clips} texts={texts} music={music} aspect={aspect} onAspect={setAspect}
+        onClip={patchClip} onText={patchText} onMusic={patchMusic} onDelete={remove}
+        onLookAll={(c) => setClips((all) => all.map((x) => ({ ...x, adj: { ...c.adj }, look: c.look })))}
+      />
+
+      {exportPct !== null && (
+        <div className="modal">
+          <div className="modal-card">
+            <h2>Exporting</h2>
+            <p className="hint">Rendering plays your edit through in real time, so it takes as long as the video. Keep this tab open and visible.</p>
+            <div className="progress"><div style={{ width: `${exportPct}%` }} /></div>
+            <div className="row between"><span>{exportPct}%</span><button className="btn" onClick={() => eng().abort()}>Cancel</button></div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
