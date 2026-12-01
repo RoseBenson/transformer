@@ -1,6 +1,6 @@
 # Transformer
 
-An in-browser video editor and document toolkit. Everything runs locally; files never leave the device.
+An in-browser video editor and document toolkit, in an editorial paper-and-ink design. Everything runs locally; files never leave the device.
 
 ## Video
 - Multi-clip timeline: add, trim (drag clip edges), split (S), reorder (drag), delete
@@ -27,3 +27,6 @@ npm run dev
 - IDML contains text frames only (no images or vector art) and has not been opened in InDesign yet.
 - PDF to Word/IDML needs selectable text; scanned PDFs need OCR first.
 - Firefox cannot record MP4 directly and falls back to WebM.
+
+## Pages
+`#/` landing, `#/studio` video, `#/documents` documents, `#/story` what it is and does.

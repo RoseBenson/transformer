@@ -1,36 +1,55 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import VideoStudio from "./video/VideoStudio";
 import DocsHub from "./docs/DocsHub";
-import { Icon, IconName } from "./ui";
+import Landing from "./pages/Landing";
+import About from "./pages/About";
 
-type Page = "video" | "docs";
+export type Route = "home" | "studio" | "documents" | "story";
 
-const PAGES: { id: Page; label: string; icon: IconName }[] = [
-  { id: "video", label: "Video", icon: "film" },
-  { id: "docs", label: "Documents", icon: "file" },
+const NAV: { id: Route; label: string }[] = [
+  { id: "studio", label: "Studio" },
+  { id: "documents", label: "Documents" },
+  { id: "story", label: "The Story" },
 ];
 
+function routeFromHash(): Route {
+  const h = location.hash.replace(/^#\/?/, "");
+  if (h === "studio" || h === "video") return "studio";
+  if (h === "documents" || h === "docs") return "documents";
+  if (h === "story" || h === "about") return "story";
+  return "home";
+}
+
 export default function App() {
-  const [page, setPage] = useState<Page>(location.hash === "#docs" ? "docs" : "video");
+  const [route, setRoute] = useState<Route>(routeFromHash);
+  // Tool pages stay mounted after their first visit so work isn't lost
+  const [seen, setSeen] = useState<Set<Route>>(() => new Set([routeFromHash()]));
+
+  useEffect(() => {
+    const on = () => {
+      const r = routeFromHash();
+      setRoute(r);
+      setSeen((s) => (s.has(r) ? s : new Set(s).add(r)));
+    };
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand">
-          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden><path d="M12 3 22 20H2z" fill="currentColor" /></svg>
-          Transformer
-        </div>
+        <a className="brand" href="#/">Transformer</a>
         <nav className="tabs">
-          {PAGES.map((p) => (
-            <button key={p.id} className={page === p.id ? "on" : ""} onClick={() => setPage(p.id)}>
-              <Icon name={p.icon} size={15} />{p.label}
-            </button>
+          {NAV.map((n) => (
+            <a key={n.id} href={`#/${n.id}`} className={route === n.id ? "on" : ""}>{n.label}</a>
           ))}
         </nav>
       </header>
       <main>
-        {/* Both stay mounted so work isn't lost when switching pages */}
-        <div hidden={page !== "video"} className="page"><VideoStudio /></div>
-        <div hidden={page !== "docs"} className="page"><DocsHub /></div>
+        {route === "home" && <div className="page editorial" key="home"><Landing /></div>}
+        {route === "story" && <div className="page editorial" key="story"><About /></div>}
+        {seen.has("studio") && <div hidden={route !== "studio"} className="page"><VideoStudio /></div>}
+        {seen.has("documents") && <div hidden={route !== "documents"} className="page"><DocsHub /></div>}
       </main>
     </div>
   );
