@@ -48,3 +48,13 @@ npm run dev
 - Studio uses a dark theme; the rest of the app is light. Both meet WCAG AA text contrast.
 - **Reading** menu (top right): text size, an easy-to-read typeface (Atkinson Hyperlegible), roomy spacing and high contrast. Saved on the device.
 - Body copy is plain sans-serif at 16-18 px with a 60-64 character line length. Respects reduced-motion settings. Keyboard focus is always visible, with a skip link.
+
+## Deploy to GitHub Pages
+The site is fully static, so GitHub Pages can host it. The workflow in `.github/workflows/deploy.yml` builds and publishes on every push to `main`, using the repo name as the base path.
+
+1. Create a **public** repo on GitHub (free Pages needs a public repo).
+2. Add it as a remote and push: `git remote add origin https://github.com/<you>/<repo>.git`, then `git push -u origin main`.
+3. In the repo, open **Settings > Pages** and set **Source** to **GitHub Actions**.
+4. After the workflow finishes, the site is at `https://<you>.github.io/<repo>/`.
+
+To test a subpath build locally: `VITE_BASE=/my-repo/ npm run build && VITE_BASE=/my-repo/ npx vite preview`.
