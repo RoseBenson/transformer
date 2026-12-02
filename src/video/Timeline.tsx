@@ -1,9 +1,10 @@
 import { useRef, useState } from "react";
 import { Icon } from "../ui";
-import { Clip, MusicTrack, Overlay, Selection, layout } from "./types";
+import { Clip, MusicTrack, Overlay, Pip, Selection, clipDur, layout } from "./types";
 
 interface Props {
   clips: Clip[];
+  pips: Pip[];
   overlays: Overlay[];
   music: MusicTrack[];
   time: number;
@@ -13,6 +14,7 @@ interface Props {
   onSeek: (t: number) => void;
   onSelect: (s: Selection) => void;
   onClip: (id: string, patch: Partial<Clip>) => void;
+  onPip: (id: string, patch: Partial<Pip>) => void;
   onOverlay: (id: string, patch: Partial<Overlay>) => void;
   onMusic: (id: string, patch: Partial<MusicTrack>) => void;
   onReorder: (id: string, index: number) => void;
@@ -35,6 +37,7 @@ function trackPointer(e: React.PointerEvent, move: (dx: number) => void, end?: (
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const LANE = 34;
+const PIP_LANE = 46;
 
 const labelOf = (o: Overlay) => (o.kind === "text" ? o.text.split("\n")[0] || "Text" : o.kind === "shape" ? o.shape : o.name);
 
@@ -54,8 +57,18 @@ export default function Timeline(p: Props) {
   });
   const overlayH = Math.max(44, lanes.length * LANE + 10);
 
+  const pipLanes: number[] = [];
+  const pipLaneOf = new Map<string, number>();
+  [...p.pips].sort((a, b) => a.start - b.start).forEach((q) => {
+    let i = pipLanes.findIndex((end) => end <= q.start + 0.01);
+    if (i < 0) { i = pipLanes.length; pipLanes.push(0); }
+    pipLanes[i] = q.start + clipDur(q);
+    pipLaneOf.set(q.id, i);
+  });
+  const pipH = Math.max(54, pipLanes.length * PIP_LANE + 10);
+
   const extent = Math.max(
-    p.total, ...p.overlays.map((o) => o.start + o.dur), ...p.music.map((m) => m.offset + m.srcDuration), 10,
+    p.total, ...p.pips.map((q) => q.start + clipDur(q)), ...p.overlays.map((o) => o.start + o.dur), ...p.music.map((m) => m.offset + m.srcDuration), 10,
   ) + 4;
   const width = extent * p.pps;
 
@@ -84,6 +97,7 @@ export default function Timeline(p: Props) {
       <div className="tl-labels">
         <div className="tl-corner" />
         <div className="tl-label" title="Video and images"><Icon name="film" /></div>
+        <div className="tl-label thin" style={{ height: pipH }} title="Layer: picture-in-picture"><Icon name="panelLeft" /></div>
         <div className="tl-label thin" style={{ height: overlayH }} title="Text, shapes and stickers"><Icon name="layers" /></div>
         <div className="tl-label thin" title="Audio"><Icon name="music" /></div>
       </div>
@@ -144,6 +158,40 @@ export default function Timeline(p: Props) {
               );
             })}
             {!p.clips.length && <div className="tl-empty">Add a video, image or background to start your timeline</div>}
+          </div>
+
+          <div className="tl-track thin" style={{ height: pipH }} onPointerDown={emptyDown}>
+            {p.pips.map((q) => {
+              const dur = clipDur(q);
+              const selected = p.sel?.kind === "pip" && p.sel.id === q.id;
+              return (
+                <div
+                  key={q.id}
+                  className={"pipclip" + (selected ? " sel" : "")}
+                  style={{ left: q.start * p.pps, width: Math.max(8, dur * p.pps), top: 6 + (pipLaneOf.get(q.id) ?? 0) * PIP_LANE, backgroundImage: `url(${q.poster})` }}
+                  onPointerDown={(e) => {
+                    p.onSelect({ kind: "pip", id: q.id });
+                    const base = q.start;
+                    trackPointer(e, (dx) => p.onPip(q.id, { start: Math.max(0, base + dx / p.pps) }));
+                  }}
+                >
+                  <div className="handle l" onPointerDown={(e) => {
+                    p.onSelect({ kind: "pip", id: q.id });
+                    const base = q;
+                    trackPointer(e, (dx) => {
+                      const nin = clamp(base.in + (dx / p.pps) * base.speed, 0, base.out - 0.2);
+                      p.onPip(q.id, { in: nin, start: Math.max(0, base.start + (nin - base.in) / base.speed) });
+                    });
+                  }} />
+                  <span className="clip-name">{q.name}</span>
+                  <div className="handle r" onPointerDown={(e) => {
+                    p.onSelect({ kind: "pip", id: q.id });
+                    const base = q;
+                    trackPointer(e, (dx) => p.onPip(q.id, { out: clamp(base.out + (dx / p.pps) * base.speed, base.in + 0.2, base.srcDuration) }));
+                  }} />
+                </div>
+              );
+            })}
           </div>
 
           <div className="tl-track thin" style={{ height: overlayH }} onPointerDown={emptyDown}>

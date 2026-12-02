@@ -9,7 +9,7 @@ import Library from "./Library";
 import Timeline from "./Timeline";
 import { BACKGROUNDS, TextPreset } from "./templates";
 import {
-  Aspect, Clip, ImageOverlay, MusicTrack, NO_TRANSITION, Overlay, Project, Selection, ShapeKind, ShapeOverlay, layout, totalDuration, uid,
+  Aspect, Clip, ImageOverlay, MusicTrack, NO_TRANSITION, Overlay, Pip, Project, Selection, ShapeKind, ShapeOverlay, layout, totalDuration, uid,
 } from "./types";
 
 type OverlayPatch = Partial<Overlay>;
@@ -34,6 +34,7 @@ export default function VideoStudio() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engRef = useRef<Engine | null>(null);
   const [clips, setClips] = useState<Clip[]>([]);
+  const [pips, setPips] = useState<Pip[]>([]);
   const [overlays, setOverlays] = useState<Overlay[]>([]);
   const [music, setMusic] = useState<MusicTrack[]>([]);
   const [assets, setAssets] = useState<Clip[]>([]);
@@ -55,7 +56,7 @@ export default function VideoStudio() {
   const [, setHistVersion] = useState(0);
 
   const total = totalDuration(clips);
-  const project: Project = { clips, overlays, music, aspect };
+  const project: Project = { clips, pips, overlays, music, aspect };
 
   // ---------- undo / redo ----------
   const hist = useRef<{ past: Project[]; future: Project[]; committed: Project; timer: number; pending: boolean; skip: boolean } | null>(null);
@@ -65,7 +66,7 @@ export default function VideoStudio() {
     const h = hist.current!;
     if (h.skip) { h.skip = false; h.committed = project; h.pending = false; clearTimeout(h.timer); return; }
     const c = h.committed;
-    if (c.clips === clips && c.overlays === overlays && c.music === music && c.aspect === aspect) return;
+    if (c.clips === clips && c.pips === pips && c.overlays === overlays && c.music === music && c.aspect === aspect) return;
     h.pending = true;
     clearTimeout(h.timer);
     h.timer = window.setTimeout(() => {
@@ -77,7 +78,7 @@ export default function VideoStudio() {
       setHistVersion((v) => v + 1);
     }, 450);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clips, overlays, music, aspect]);
+  }, [clips, pips, overlays, music, aspect]);
 
   const flush = () => {
     const h = hist.current!;
@@ -90,8 +91,8 @@ export default function VideoStudio() {
   };
   const restore = (p: Project) => {
     hist.current!.skip = true;
-    setClips(p.clips); setOverlays(p.overlays); setMusic(p.music); setAspect(p.aspect);
-    setSel((s) => (s && ![...p.clips, ...p.overlays, ...p.music].some((x) => x.id === s.id) ? null : s));
+    setClips(p.clips); setPips(p.pips); setOverlays(p.overlays); setMusic(p.music); setAspect(p.aspect);
+    setSel((s) => (s && ![...p.clips, ...p.pips, ...p.overlays, ...p.music].some((x) => x.id === s.id) ? null : s));
     setHistVersion((v) => v + 1);
   };
   const undo = () => {
@@ -155,6 +156,11 @@ export default function VideoStudio() {
     const c = { ...a, id: uid() };
     setClips((all) => [...all, c]);
     setSel({ kind: "clip", id: c.id });
+  };
+  const addPip = (a: Clip) => {
+    const c: Pip = { ...a, id: uid(), start: Math.max(0, time), fit: "fit", scale: 38, posX: 28, posY: 26, motion: "none", transition: { ...NO_TRANSITION } };
+    setPips((all) => [...all, c]);
+    setSel({ kind: "pip", id: c.id });
   };
   const addBackground = (bg: (typeof BACKGROUNDS)[number]) => {
     const c = eng().loadColor(bg.name, bg.colors, bg.angle);
@@ -228,6 +234,7 @@ export default function VideoStudio() {
 
   // ---------- editing ----------
   const patchClip = useCallback((id: string, p: Partial<Clip>) => setClips((c) => c.map((x) => (x.id === id ? { ...x, ...p } : x))), []);
+  const patchPip = useCallback((id: string, p: Partial<Pip>) => setPips((c) => c.map((x) => (x.id === id ? { ...x, ...p } : x))), []);
   const patchOverlay = useCallback((id: string, p: OverlayPatch) => setOverlays((c) => c.map((x) => (x.id === id ? ({ ...x, ...p } as Overlay) : x))), []);
   const patchMusic = useCallback((id: string, p: Partial<MusicTrack>) => setMusic((c) => c.map((x) => (x.id === id ? { ...x, ...p } : x))), []);
 
@@ -253,6 +260,12 @@ export default function VideoStudio() {
         setSel({ kind: "clip", id: copy.id });
         return [...all.slice(0, i + 1), copy, ...all.slice(i + 1)];
       });
+    } else if (sel?.kind === "pip") {
+      const q = pips.find((x) => x.id === sel.id);
+      if (!q) return;
+      const copy: Pip = { ...q, id: uid(), posX: q.posX - 6, posY: q.posY - 6 };
+      setPips((all) => [...all, copy]);
+      setSel({ kind: "pip", id: copy.id });
     } else if (sel?.kind === "overlay") {
       const o = overlays.find((x) => x.id === sel.id);
       if (!o) return;
@@ -265,6 +278,7 @@ export default function VideoStudio() {
   const remove = () => {
     if (!sel) return;
     if (sel.kind === "clip") setClips((c) => c.filter((x) => x.id !== sel.id));
+    if (sel.kind === "pip") setPips((c) => c.filter((x) => x.id !== sel.id));
     if (sel.kind === "overlay") setOverlays((c) => c.filter((x) => x.id !== sel.id));
     if (sel.kind === "music") setMusic((c) => c.filter((x) => x.id !== sel.id));
     setSel(null);
@@ -337,7 +351,7 @@ export default function VideoStudio() {
     >
       {libOpen && (
         <Library
-          assets={assets} onImport={(f) => void importMedia(f, false)} onAddAsset={addAsset}
+          assets={assets} onImport={(f) => void importMedia(f, false)} onAddAsset={addAsset} onAddPip={addPip}
           onRemoveAsset={(id) => setAssets((a) => a.filter((x) => x.id !== id))}
           onAddBackground={addBackground} onAddText={addText} onImportCaptions={(f) => void importCaptions(f)}
           onAddShape={addShape} onAddSticker={(f) => void addSticker(f)} onAddAudio={(f) => void addAudio(f)}
@@ -361,8 +375,8 @@ export default function VideoStudio() {
         </div>
 
         <CanvasEditor
-          canvasRef={canvasRef} getEngine={() => engRef.current} aspect={aspect} hasClips={!empty} overlays={overlays} clips={clips} sel={sel} time={time}
-          onSelect={setSel} onOverlay={patchOverlay} onClip={patchClip}
+          canvasRef={canvasRef} getEngine={() => engRef.current} aspect={aspect} hasClips={!empty} overlays={overlays} clips={clips} pips={pips} sel={sel} time={time}
+          onSelect={setSel} onOverlay={patchOverlay} onClip={patchClip} onPip={patchPip}
         >
           {empty && (
             <label className={"dropzone" + (drag ? " over" : "")}>
@@ -386,7 +400,7 @@ export default function VideoStudio() {
           <button className="icon-btn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" onClick={redo} disabled={!h.future.length}><Icon name="redo" /></button>
           <span className="divider" />
           <button className="icon-btn" title="Split at playhead (S)" aria-label="Split at playhead" onClick={split} disabled={empty}><Icon name="scissors" /></button>
-          <button className="icon-btn" title="Duplicate (Ctrl+D)" aria-label="Duplicate" onClick={duplicate} disabled={sel?.kind !== "clip" && sel?.kind !== "overlay"}><Icon name="copy" /></button>
+          <button className="icon-btn" title="Duplicate (Ctrl+D)" aria-label="Duplicate" onClick={duplicate} disabled={sel?.kind !== "clip" && sel?.kind !== "pip" && sel?.kind !== "overlay"}><Icon name="copy" /></button>
           <button className="icon-btn" title="Delete selected" aria-label="Delete selected" onClick={remove} disabled={!sel}><Icon name="trash" /></button>
           <span className="divider" />
           <Icon name="minus" size={14} />
@@ -395,15 +409,15 @@ export default function VideoStudio() {
         </div>
 
         <Timeline
-          clips={clips} overlays={overlays} music={music} time={time} total={total} pps={pps} sel={sel}
+          clips={clips} pips={pips} overlays={overlays} music={music} time={time} total={total} pps={pps} sel={sel}
           onSeek={(t) => eng().seek(t)} onSelect={setSel}
-          onClip={patchClip} onOverlay={patchOverlay} onMusic={patchMusic} onReorder={reorder}
+          onClip={patchClip} onPip={patchPip} onOverlay={patchOverlay} onMusic={patchMusic} onReorder={reorder}
         />
       </div>
 
       <Inspector
-        sel={sel} clips={clips} overlays={overlays} music={music} aspect={aspect} onAspect={setAspect}
-        onClip={patchClip} onOverlay={patchOverlay} onMusic={patchMusic} onDelete={remove} onDuplicate={duplicate}
+        sel={sel} clips={clips} pips={pips} overlays={overlays} music={music} aspect={aspect} onAspect={setAspect}
+        onClip={patchClip} onPip={patchPip} onOverlay={patchOverlay} onMusic={patchMusic} onDelete={remove} onDuplicate={duplicate}
         onLookAll={(c) => setClips((all) => all.map((x) => ({ ...x, adj: { ...c.adj }, look: c.look })))}
       />
 

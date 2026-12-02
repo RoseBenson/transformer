@@ -451,3 +451,18 @@ html[data-contrast="high"] .app { --line-2: var(--text-2); }
 .font:hover { background: var(--hover); color: var(--text); }
 .font.on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .modal-card .stack { gap: 8px; }
+
+/* ---------- layer (picture-in-picture) ---------- */
+.pipclip {
+  position: absolute; height: 40px; overflow: hidden; cursor: grab; border: 1px solid var(--rule);
+  background-size: auto 100%; background-repeat: repeat-x; background-color: #222;
+}
+.pipclip::before { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0.1) 60%); }
+.pipclip.sel { outline: 2px solid var(--accent); border-color: var(--accent); }
+.pipclip .clip-name { top: 4px; }
+.pipclip:hover .handle, .pipclip.sel .handle { background: rgba(255, 255, 255, 0.4); }
+.asset-pip {
+  display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; padding: 2px 8px; background: transparent; border: 1px solid var(--line-2);
+  color: var(--text-2); font-size: calc(12px * var(--fs));
+}
+.asset-pip:hover { background: var(--hover); color: var(--text); border-color: var(--ink); }

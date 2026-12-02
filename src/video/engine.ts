@@ -2,7 +2,7 @@ import { grader } from "../grade";
 import { NEUTRAL } from "./presets";
 import { FONTS } from "./templates";
 import {
-  ASPECTS, Clip, ImageOverlay, MusicTrack, NO_TRANSITION, Overlay, Placed, Project, ShapeOverlay, TextOverlay, layout, totalDuration, uid,
+  ASPECTS, Chroma, Clip, ImageOverlay, MusicTrack, NO_TRANSITION, Overlay, Pip, Placed, Project, ShapeOverlay, TextOverlay, clipDur, layout, totalDuration, uid,
 } from "./types";
 
 export interface Bounds { cx: number; cy: number; w: number; h: number; rot: number } // canvas pixels
@@ -19,7 +19,7 @@ const easeOutBack = (p: number) => { const c1 = 1.70158, c3 = c1 + 1; return 1 +
  * preview and the exporter, so what you see is what you get.
  */
 export class Engine {
-  project: Project = { clips: [], overlays: [], music: [], aspect: "16:9" };
+  project: Project = { clips: [], pips: [], overlays: [], music: [], aspect: "16:9" };
   t = 0;
   playing = false;
   factor = 1; // output scale relative to 1080 on the short side
@@ -113,8 +113,9 @@ export class Engine {
 
   /** Create playback elements for every clip and drop the ones no longer used. */
   prepare() {
-    const ids = new Set(this.project.clips.map((c) => c.id));
-    for (const c of this.project.clips) {
+    const all: Clip[] = [...this.project.clips, ...this.project.pips];
+    const ids = new Set(all.map((c) => c.id));
+    for (const c of all) {
       if (c.kind === "video") this.videoFor(c);
       else if (c.kind === "image") this.imageFor(c.url);
     }
@@ -256,6 +257,10 @@ export class Engine {
     this.raf = requestAnimationFrame(this.tick);
   };
 
+  private placedPips(): Placed[] {
+    return this.project.pips.map((p: Pip) => ({ clip: p, start: p.start, end: p.start + clipDur(p), overlap: 0 }));
+  }
+
   private active(t: number): { cur?: Placed; prev?: Placed; placed: Placed[] } {
     const placed = layout(this.project.clips);
     const act = placed.filter((p) => t >= p.start && t < p.end);
@@ -268,14 +273,15 @@ export class Engine {
     const t = this.t;
     const { cur, prev, placed } = this.active(t);
     const want = new Set<HTMLVideoElement>();
-    for (const p of [prev, cur]) {
+    const pips = this.placedPips().filter((q) => t >= q.start && t < q.end);
+    for (const p of [prev, cur, ...pips]) {
       if (!p || p.clip.kind !== "video") continue;
       const v = this.videoFor(p.clip);
       want.add(v);
       const src = p.clip.in + (t - p.start) * p.clip.speed;
       v.playbackRate = clamp(p.clip.speed, 0.0625, 16);
       let vol = p.clip.volume;
-      if (prev && cur && cur.overlap > 0) { const pr = clamp01((t - cur.start) / cur.overlap); vol *= p === cur ? pr : 1 - pr; }
+      if (prev && cur && cur.overlap > 0 && (p === cur || p === prev)) { const pr = clamp01((t - cur.start) / cur.overlap); vol *= p === cur ? pr : 1 - pr; }
       v.volume = clamp01(vol);
       if (playing) {
         if (Math.abs(v.currentTime - src) > 0.3) v.currentTime = src;
@@ -293,6 +299,16 @@ export class Engine {
         if (ahead > 0 && ahead < 0.8) {
           const v = this.videoFor(p.clip);
           if (v.paused && Math.abs(v.currentTime - p.clip.in) > 0.05) v.currentTime = p.clip.in;
+        }
+      }
+    }
+    if (playing) {
+      for (const q of this.placedPips()) {
+        if (q.clip.kind !== "video") continue;
+        const ahead = q.start - t;
+        if (ahead > 0 && ahead < 0.8) {
+          const v = this.videoFor(q.clip);
+          if (v.paused && Math.abs(v.currentTime - q.clip.in) > 0.05) v.currentTime = q.clip.in;
         }
       }
     }
@@ -344,6 +360,7 @@ export class Engine {
       if (!v.videoWidth || v.readyState < 2) return false;
       el = v; sw = v.videoWidth; sh = v.videoHeight;
     }
+    if (c.chroma) { el = this.key(el, sw, sh, c.chroma); sw = this.keyCanvas.width; sh = this.keyCanvas.height; }
     const span = Math.max(0.001, p.end - p.start);
     const prog = clamp01((t - p.start) / span);
     let k = c.fit === "fill" ? Math.max(W / sw, H / sh) : Math.min(W / sw, H / sh);
@@ -357,6 +374,63 @@ export class Engine {
     grader.draw(ctx, el, (W - dw) / 2 + panX, (H - dh) / 2, dw, dh, adj, W, H, Math.floor(t * 24));
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     return true;
+  }
+
+  private keyCanvas = document.createElement("canvas");
+
+  /** Makes pixels near the key colour transparent, and tames colour spill on the edges. */
+  private key(src: CanvasImageSource, sw: number, sh: number, ch: Chroma): HTMLCanvasElement {
+    const k = Math.min(1, 1280 / sw);
+    const w = Math.max(1, Math.round(sw * k)), h = Math.max(1, Math.round(sh * k));
+    const cv = this.keyCanvas;
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    const cx = cv.getContext("2d", { willReadFrequently: true })!;
+    cx.clearRect(0, 0, w, h);
+    cx.drawImage(src, 0, 0, w, h);
+    const img = cx.getImageData(0, 0, w, h), d = img.data;
+    const hex = ch.color.replace("#", "");
+    const kr = parseInt(hex.slice(0, 2), 16), kg = parseInt(hex.slice(2, 4), 16), kb = parseInt(hex.slice(4, 6), 16);
+    const lo = (ch.tol / 100) * 441, hi = lo + (ch.soft / 100) * 441 + 1;
+    const dom = kg >= kr && kg >= kb ? 1 : kb >= kr && kb >= kg ? 2 : 0;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i], g = d[i + 1], b = d[i + 2];
+      const dist = Math.hypot(r - kr, g - kg, b - kb);
+      let a = dist <= lo ? 0 : dist >= hi ? 1 : (dist - lo) / (hi - lo);
+      a = a * a * (3 - 2 * a);
+      d[i + 3] = d[i + 3] * a;
+      if (a > 0) {
+        const c = dom === 0 ? r : dom === 1 ? g : b;
+        const others = dom === 0 ? Math.max(g, b) : dom === 1 ? Math.max(r, b) : Math.max(r, g);
+        if (c > others) d[i + dom] = others + (c - others) * 0.25;
+      }
+    }
+    cx.putImageData(img, 0, 0);
+    return cv;
+  }
+
+  /** On-canvas rectangle of a layer clip, in canvas pixels. */
+  pipBounds(c: Clip): Bounds {
+    const W = this.canvas.width, H = this.canvas.height;
+    let sw = W, sh = H;
+    if (c.kind === "image") { const im = this.images.get(c.url); if (im?.naturalWidth) { sw = im.naturalWidth; sh = im.naturalHeight; } }
+    else if (c.kind === "video") { const v = this.videos.get(c.id); if (v?.videoWidth) { sw = v.videoWidth; sh = v.videoHeight; } }
+    const k = c.fit === "fill" ? Math.max(W / sw, H / sh) : Math.min(W / sw, H / sh);
+    const s = c.scale / 100;
+    return { cx: W / 2 + (c.posX / 100) * W, cy: H / 2 + (c.posY / 100) * H, w: Math.min(W, sw * k) * s, h: Math.min(H, sh * k) * s, rot: c.rotate };
+  }
+
+  /** The topmost layer clip under a canvas-pixel point. */
+  hitPip(x: number, y: number, t = this.t): Pip | null {
+    const list = this.project.pips;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const p = list[i];
+      if (t < p.start || t >= p.start + clipDur(p)) continue;
+      const b = this.pipBounds(p), r = (-b.rot * Math.PI) / 180;
+      const dx = x - b.cx, dy = y - b.cy;
+      const lx = dx * Math.cos(r) - dy * Math.sin(r), ly = dx * Math.sin(r) + dy * Math.cos(r);
+      if (Math.abs(lx) <= b.w / 2 && Math.abs(ly) <= b.h / 2) return p;
+    }
+    return null;
   }
 
   private blit(p: Placed, t: number, fx: Fx = {}) {
@@ -409,6 +483,7 @@ export class Engine {
       if (prev && cur.overlap > 0) this.drawTransition(prev, cur, clamp01((t - cur.start) / cur.overlap), t);
       else this.blit(cur, t);
     }
+    for (const q of this.placedPips()) if (t >= q.start && t < q.end) this.blit(q, t);
     for (const o of this.project.overlays) this.drawOverlay(o, t, W, H);
     ctx.restore();
   }

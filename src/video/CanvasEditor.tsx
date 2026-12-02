@@ -1,6 +1,6 @@
 import { ReactNode, RefObject, useEffect, useRef, useState } from "react";
 import type { Engine } from "./engine";
-import { ASPECTS, Aspect, Clip, Overlay, ImageOverlay, Selection, ShapeOverlay, TextOverlay } from "./types";
+import { ASPECTS, Aspect, Clip, Overlay, ImageOverlay, Pip, Selection, ShapeOverlay, TextOverlay, clipDur } from "./types";
 
 type OverlayPatch = Partial<TextOverlay> | Partial<ShapeOverlay> | Partial<ImageOverlay>;
 
@@ -11,11 +11,13 @@ interface Props {
   hasClips: boolean;
   overlays: Overlay[];
   clips: Clip[];
+  pips: Pip[];
   sel: Selection;
   time: number;
   onSelect: (s: Selection) => void;
   onOverlay: (id: string, patch: OverlayPatch) => void;
   onClip: (id: string, patch: Partial<Clip>) => void;
+  onPip: (id: string, patch: Partial<Pip>) => void;
   children?: ReactNode;
 }
 
@@ -69,6 +71,16 @@ export default function CanvasEditor(p: Props) {
       });
       return;
     }
+    const pipHit = eng.hitPip(pt.x, pt.y);
+    if (pipHit) {
+      p.onSelect({ kind: "pip", id: pipHit.id });
+      const bx = pipHit.posX, by = pipHit.posY;
+      track(e, (ev) => {
+        const q = toCanvas(ev);
+        p.onPip(pipHit.id, { posX: Math.round(bx + ((q.x - pt.x) / cw) * 100), posY: Math.round(by + ((q.y - pt.y) / ch) * 100) });
+      });
+      return;
+    }
     const clip = p.sel?.kind === "clip" ? p.clips.find((c) => c.id === p.sel!.id) : undefined;
     if (clip) {
       const bx = clip.posX, by = clip.posY;
@@ -80,10 +92,19 @@ export default function CanvasEditor(p: Props) {
   };
 
   const ov = p.sel?.kind === "overlay" ? p.overlays.find((o) => o.id === p.sel!.id) : undefined;
-  const b = ov && eng ? eng.boundsOf(ov) : null;
-  const visible = ov ? p.time >= ov.start && p.time < ov.start + ov.dur : false;
+  const pip = p.sel?.kind === "pip" ? p.pips.find((o) => o.id === p.sel!.id) : undefined;
+  const b = ov && eng ? eng.boundsOf(ov) : pip && eng ? eng.pipBounds(pip) : null;
+  const visible = ov ? p.time >= ov.start && p.time < ov.start + ov.dur : pip ? p.time >= pip.start && p.time < pip.start + clipDur(pip) : false;
 
   const resize = (e: React.PointerEvent) => {
+    if (pip && b) {
+      const start = toCanvas(e), d0 = Math.max(10, Math.hypot(start.x - b.cx, start.y - b.cy)), base = pip;
+      track(e, (ev) => {
+        const q = toCanvas(ev);
+        p.onPip(base.id, { scale: Math.round(Math.min(400, Math.max(8, base.scale * (Math.hypot(q.x - b.cx, q.y - b.cy) / d0)))) });
+      });
+      return;
+    }
     if (!ov || !b) return;
     const start = toCanvas(e), d0 = Math.max(10, Math.hypot(start.x - b.cx, start.y - b.cy));
     const base = ov;
@@ -95,6 +116,16 @@ export default function CanvasEditor(p: Props) {
     });
   };
   const rotate = (e: React.PointerEvent) => {
+    if (pip && b) {
+      track(e, (ev) => {
+        const q = toCanvas(ev);
+        let deg = (Math.atan2(q.y - b.cy, q.x - b.cx) * 180) / Math.PI + 90;
+        if (deg > 180) deg -= 360;
+        for (const snap of [0, 90, -90, 180, -180, 45, -45]) if (Math.abs(deg - snap) < 4) deg = snap;
+        p.onPip(pip.id, { rotate: Math.round(deg) });
+      });
+      return;
+    }
     if (!ov || !b) return;
     const id = ov.id;
     track(e, (ev) => {
@@ -110,7 +141,7 @@ export default function CanvasEditor(p: Props) {
     <div className="stage" ref={stageRef}>
       <div className={"canvas-box" + (p.hasClips ? "" : " hidden")} ref={boxRef} style={{ width: size.w, height: size.h }}>
         <canvas ref={p.canvasRef} onPointerDown={onCanvasDown} />
-        {b && ov && (
+        {b && (ov || pip) && (
           <div className={"sel-box" + (visible ? "" : " dim")}
             style={{ left: (b.cx - b.w / 2) * k, top: (b.cy - b.h / 2) * k, width: b.w * k, height: b.h * k, transform: `rotate(${b.rot}deg)` }}>
             <span className="handle-rot" onPointerDown={rotate} title="Rotate" />

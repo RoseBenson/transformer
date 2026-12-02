@@ -3,7 +3,7 @@ import GradePanel from "../GradePanel";
 import { Icon, Section, Seg, Slider } from "../ui";
 import { FONTS, SHAPES, TRANSITIONS } from "./templates";
 import {
-  ASPECTS, Anim, Aspect, Clip, FontKey, ImageOverlay, MusicTrack, Motion, Overlay, Selection, ShapeOverlay, TextOverlay, TextStyle, TransitionType,
+  ASPECTS, Anim, Aspect, Clip, FontKey, ImageOverlay, MusicTrack, Motion, Overlay, Pip, Selection, ShapeOverlay, TextOverlay, TextStyle, TransitionType,
 } from "./types";
 
 type OverlayPatch = Partial<TextOverlay> | Partial<ShapeOverlay> | Partial<ImageOverlay>;
@@ -11,11 +11,13 @@ type OverlayPatch = Partial<TextOverlay> | Partial<ShapeOverlay> | Partial<Image
 interface Props {
   sel: Selection;
   clips: Clip[];
+  pips: Pip[];
   overlays: Overlay[];
   music: MusicTrack[];
   aspect: Aspect;
   onAspect: (a: Aspect) => void;
   onClip: (id: string, patch: Partial<Clip>) => void;
+  onPip: (id: string, patch: Partial<Pip>) => void;
   onOverlay: (id: string, patch: OverlayPatch) => void;
   onMusic: (id: string, patch: Partial<MusicTrack>) => void;
   onLookAll: (clip: Clip) => void;
@@ -87,7 +89,8 @@ function OverlayCommon({ o, set }: { o: Overlay; set: (p: OverlayPatch) => void 
 }
 
 export default function Inspector(p: Props) {
-  const clip = p.sel?.kind === "clip" ? p.clips.find((c) => c.id === p.sel!.id) : undefined;
+  const isPip = p.sel?.kind === "pip";
+  const clip: Clip | undefined = p.sel?.kind === "clip" ? p.clips.find((c) => c.id === p.sel!.id) : isPip ? p.pips.find((c) => c.id === p.sel!.id) : undefined;
   const ov = p.sel?.kind === "overlay" ? p.overlays.find((c) => c.id === p.sel!.id) : undefined;
   const track = p.sel?.kind === "music" ? p.music.find((c) => c.id === p.sel!.id) : undefined;
 
@@ -95,11 +98,28 @@ export default function Inspector(p: Props) {
     const isVideo = clip.kind === "video", isColor = clip.kind === "color";
     const index = p.clips.findIndex((c) => c.id === clip.id);
     const dur = (clip.out - clip.in) / clip.speed;
-    const set = (patch: Partial<Clip>) => p.onClip(clip.id, patch);
+    const set = (patch: Partial<Clip>) => (isPip ? p.onPip(clip.id, patch) : p.onClip(clip.id, patch));
+    const pip = isPip ? (clip as Pip) : null;
+    const eyedropper = "EyeDropper" in window;
+    const pickColour = async () => {
+      try {
+        const r = await new (window as unknown as { EyeDropper: new () => { open: () => Promise<{ sRGBHex: string }> } }).EyeDropper().open();
+        set({ chroma: { ...(clip.chroma ?? { tol: 28, soft: 12 }), color: r.sRGBHex } });
+      } catch { /* cancelled */ }
+    };
     return (
       <div className="inspector">
-        <Head title={isVideo ? "Clip" : isColor ? "Background" : "Image"} onDelete={p.onDelete}
+        <Head title={isPip ? "Layer" : isVideo ? "Clip" : isColor ? "Background" : "Image"} onDelete={p.onDelete}
           extra={<button className="icon-btn" title="Duplicate (Ctrl+D)" aria-label="Duplicate" onClick={p.onDuplicate}><Icon name="copy" /></button>} />
+
+        {pip && (
+          <Section title="Layer timing">
+            <label className="num"><span>Starts at (s)</span>
+              <input className="field" type="number" min={0} step={0.1} value={+pip.start.toFixed(2)} onChange={(e) => p.onPip(pip.id, { start: Math.max(0, +e.target.value) })} />
+            </label>
+            <p className="hint">Drag on the preview to move it, or use the handles to resize and rotate. Drag its bar on the timeline to change when it appears.</p>
+          </Section>
+        )}
 
         {isColor && (
           <Section title="Colour">
@@ -114,10 +134,30 @@ export default function Inspector(p: Props) {
         )}
 
         {!isColor && (
+          <Section title="Green screen">
+            <label className="check"><input type="checkbox" checked={!!clip.chroma}
+              onChange={(e) => set({ chroma: e.target.checked ? { color: "#00b140", tol: 28, soft: 12 } : undefined })} /> Remove a colour</label>
+            {clip.chroma && (
+              <>
+                <label className="inline-row"><span>Colour</span>
+                  <span className="row">
+                    {eyedropper && <button className="btn ghost" onClick={pickColour}>Pick</button>}
+                    <input type="color" value={clip.chroma.color} onChange={(e) => set({ chroma: { ...clip.chroma!, color: e.target.value } })} />
+                  </span>
+                </label>
+                <Slider label="Tolerance" min={0} max={80} value={clip.chroma.tol} onChange={(v) => set({ chroma: { ...clip.chroma!, tol: v } })} />
+                <Slider label="Edge softness" min={0} max={40} value={clip.chroma.soft} onChange={(v) => set({ chroma: { ...clip.chroma!, soft: v } })} />
+                <p className="hint">Put this clip on the Layer above a background. Raise tolerance until the colour disappears, then add softness to smooth the edge.</p>
+              </>
+            )}
+          </Section>
+        )}
+
+        {!isColor && (
           <GradePanel poster={clip.poster} adj={clip.adj} look={clip.look} onChange={(adj, look) => set({ adj, look })} onApplyAll={() => p.onLookAll(clip)} />
         )}
 
-        {index > 0 && (
+        {!isPip && index > 0 && (
           <Section title="Transition in">
             <Chips<TransitionType> value={clip.transition.type} options={TRANSITIONS.map((t) => ({ value: t.type, label: t.label }))} onChange={(type) => set({ transition: { ...clip.transition, type } })} />
             {clip.transition.type !== "none" && (

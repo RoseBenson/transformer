@@ -9,6 +9,7 @@ interface Props {
   assets: Clip[];
   onImport: (files: FileList | null) => void;
   onAddAsset: (a: Clip) => void;
+  onAddPip: (a: Clip) => void;
   onRemoveAsset: (id: string) => void;
   onAddBackground: (bg: (typeof BACKGROUNDS)[number]) => void;
   onAddText: (p: TextPreset) => void;
@@ -72,6 +73,9 @@ export default function Library(p: Props) {
                       <span className="plus"><Icon name="plus" size={18} /></span>
                     </button>
                     <span className="asset-name">{a.name}</span>
+                    <button className="asset-pip" onClick={() => p.onAddPip(a)} title="Add on the layer above the video (picture-in-picture)" aria-label={`Add ${a.name} as a layer`}>
+                      <Icon name="panelLeft" size={13} /> Layer
+                    </button>
                     <button className="asset-x" aria-label={`Remove ${a.name} from library`} onClick={() => p.onRemoveAsset(a.id)}><Icon name="x" size={12} /></button>
                   </div>
                 ))}

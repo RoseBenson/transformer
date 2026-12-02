@@ -5,6 +5,7 @@ An in-browser video editor and document toolkit, in an editorial paper-and-ink d
 ## Video
 - Clips, still images and gradient backgrounds on one timeline, with zoom/pan motion, fades and clip transform
 - Transitions: crossfade, dips, pushes, wipes, zoom
+- Layer track for picture-in-picture (move, resize, rotate on the preview) with green-screen / chroma-key removal and an eyedropper
 - Overlays: animated text (6 typefaces), shapes and image stickers; drag, resize and rotate on the preview
 - Library: media bin, voiceover recording, .srt caption import; music with waveforms and fades
 - Export at 720p/1080p, 24/30/60 fps

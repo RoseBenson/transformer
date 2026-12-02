@@ -3,7 +3,7 @@ import Footer from "./Footer";
 const VIDEO = [
   ["Video and images", "Put clips, still images and colour backgrounds on one timeline. Trim by dragging edges, split at the playhead, reorder, duplicate and undo."],
   ["Looks and grade", "Sixteen one-click looks and a full grade: highlights, shadows, fade, temperature, tint, sharpen, vignette, film grain and an airbrush glow."],
-  ["Transitions", "Crossfades, dips to black or white, pushes, wipes and zooms between clips, with a length you set."],
+  ["Transitions and layers", "Crossfades, dips, pushes and wipes between clips, plus a layer above the video for picture-in-picture, with green-screen removal."],
   ["Text, shapes and stickers", "Eight text styles in six typefaces with animated entrances, plus shapes and image stickers. Drag, resize and rotate them right on the preview."],
   ["Library and captions", "A media bin, gradient backgrounds, voiceover recording from your microphone, and caption import from .srt files."],
   ["Sound and export", "Music with waveforms and fades, clip speed from a quarter to four times, and export at 720p or 1080p, 24, 30 or 60 frames, as MP4 or WebM."],

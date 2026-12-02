@@ -38,7 +38,13 @@ export interface Clip {
   transition: Transition; // into this clip, overlapping the previous one
   colors?: [string, string]; // for kind "color"
   angle?: number;
+  chroma?: Chroma; // green-screen keying
 }
+
+export interface Chroma { color: string; tol: number; soft: number }
+
+/** A clip on the layer above the main track (picture-in-picture). It starts wherever you place it. */
+export interface Pip extends Clip { start: number }
 
 export type Anim = "none" | "fade" | "pop" | "slide-up" | "slide-left" | "typewriter";
 export type FontKey = "inter" | "bodoni" | "anton" | "bebas" | "pacifico" | "mono";
@@ -95,12 +101,13 @@ export interface MusicTrack {
 
 export interface Project {
   clips: Clip[];
+  pips: Pip[];
   overlays: Overlay[];
   music: MusicTrack[];
   aspect: Aspect;
 }
 
-export type Selection = { kind: "clip" | "overlay" | "music"; id: string } | null;
+export type Selection = { kind: "clip" | "pip" | "overlay" | "music"; id: string } | null;
 
 export const clipDur = (c: Clip) => (c.out - c.in) / c.speed;
 
