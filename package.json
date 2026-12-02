@@ -9,6 +9,13 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource/anton": "^5.3.0",
+    "@fontsource/atkinson-hyperlegible": "^5.3.0",
+    "@fontsource/bebas-neue": "^5.3.0",
+    "@fontsource/bodoni-moda": "^5.3.0",
+    "@fontsource/inter": "^5.3.0",
+    "@fontsource/pacifico": "^5.3.0",
+    "@fontsource/space-mono": "^5.3.0",
     "jszip": "^3.10.2",
     "mammoth": "^1.8.0",
     "pdf-lib": "^1.17.1",

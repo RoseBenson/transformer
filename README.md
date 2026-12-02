@@ -58,3 +58,6 @@ The site is fully static, so GitHub Pages can host it. The workflow in `.github/
 4. After the workflow finishes, the site is at `https://<you>.github.io/<repo>/`.
 
 To test a subpath build locally: `VITE_BASE=/my-repo/ npm run build && VITE_BASE=/my-repo/ npx vite preview`.
+
+## Self-contained
+Fonts are bundled (`src/fonts.ts`, via `@fontsource`), so the site makes no requests to Google or any other third party. Files you open never leave your device.
